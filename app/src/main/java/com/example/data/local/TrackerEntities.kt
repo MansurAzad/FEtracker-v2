@@ -16,6 +16,11 @@ import com.example.data.model.DailySale
 import com.example.data.model.IncentiveRule
 import com.example.data.model.IncentiveType
 import com.example.data.model.InstallmentSale
+import com.example.data.model.LiftingBatch
+import com.example.data.model.LiftingStatus
+import com.example.data.model.OfferAction
+import com.example.data.model.OfferActionCategory
+import com.example.data.model.OfferActionStatus
 import com.example.data.model.ScanHistoryRecord
 import com.example.data.model.SettlementReceipt
 
@@ -75,7 +80,10 @@ data class InstallmentSaleEntity(
     @ColumnInfo(name = "tenure_months") val tenureMonths: Int = 6,
     @ColumnInfo(name = "partner_application_id") val partnerApplicationId: String = "",
     @ColumnInfo(name = "expected_settlement_date") val expectedSettlementDate: String? = null,
-    @ColumnInfo(name = "note") val note: String = ""
+    @ColumnInfo(name = "note") val note: String = "",
+    @ColumnInfo(name = "cost_price") val costPrice: Double = 0.0,
+    @ColumnInfo(name = "extra_cost") val extraCost: Double = 0.0,
+    @ColumnInfo(name = "lifting_id") val liftingId: String = ""
 )
 
 @Entity(
@@ -211,7 +219,10 @@ fun SaleWithReceipts.toDomain() = InstallmentSale(
     partnerApplicationId = sale.partnerApplicationId,
     expectedSettlementDateMillis = sale.expectedSettlementDate?.let { Fmt.parseIsoToMillis(it) },
     receipts = receipts.map { it.toDomain() },
-    note = sale.note
+    note = sale.note,
+    costPrice = sale.costPrice,
+    extraCost = sale.extraCost,
+    liftingId = sale.liftingId
 )
 
 fun InstallmentSale.toEntity() = InstallmentSaleEntity(
@@ -231,7 +242,10 @@ fun InstallmentSale.toEntity() = InstallmentSaleEntity(
     tenureMonths = tenureMonths,
     partnerApplicationId = partnerApplicationId,
     expectedSettlementDate = expectedSettlementDateMillis?.let { Fmt.dateIso(it) },
-    note = note
+    note = note,
+    costPrice = costPrice,
+    extraCost = extraCost,
+    liftingId = liftingId
 )
 
 @Entity(tableName = "daily_sales")
@@ -247,7 +261,10 @@ data class DailySaleEntity(
     @ColumnInfo(name = "customer_name") val customerName: String = "",
     @ColumnInfo(name = "customer_phone") val customerPhone: String = "",
     @ColumnInfo(name = "sale_date") val saleDate: String,
-    @ColumnInfo(name = "note") val note: String = ""
+    @ColumnInfo(name = "note") val note: String = "",
+    @ColumnInfo(name = "cost_price") val costPrice: Double = 0.0,
+    @ColumnInfo(name = "extra_cost") val extraCost: Double = 0.0,
+    @ColumnInfo(name = "lifting_id") val liftingId: String = ""
 )
 
 fun DailySaleEntity.toDomain() = DailySale(
@@ -262,7 +279,10 @@ fun DailySaleEntity.toDomain() = DailySale(
     customerName = customerName,
     customerPhone = customerPhone,
     saleDateMillis = Fmt.parseIsoToMillis(saleDate),
-    note = note
+    note = note,
+    costPrice = costPrice,
+    extraCost = extraCost,
+    liftingId = liftingId
 )
 
 fun DailySale.toEntity() = DailySaleEntity(
@@ -277,7 +297,10 @@ fun DailySale.toEntity() = DailySaleEntity(
     customerName = customerName,
     customerPhone = customerPhone,
     saleDate = Fmt.dateIso(saleDateMillis),
-    note = note
+    note = note,
+    costPrice = costPrice,
+    extraCost = extraCost,
+    liftingId = liftingId
 )
 
 @Entity(tableName = "scan_history")
@@ -312,4 +335,126 @@ fun ScanHistoryRecord.toEntity() = ScanHistoryEntity(
     headlineBn = headlineBn,
     detailBn = detailBn,
     scannedAtMillis = scannedAtMillis
+)
+
+@Entity(tableName = "lifting_batches")
+data class LiftingBatchEntity(
+    @PrimaryKey @ColumnInfo(name = "id") val id: String,
+    @ColumnInfo(name = "brand_id") val brandId: String,
+    @ColumnInfo(name = "title") val title: String,
+    @ColumnInfo(name = "model_name") val modelName: String = "",
+    @ColumnInfo(name = "supplier_name") val supplierName: String = "",
+    @ColumnInfo(name = "lifting_date") val liftingDate: String,
+    @ColumnInfo(name = "lifted_qty") val liftedQty: Int = 1,
+    @ColumnInfo(name = "unit_buy_price") val unitBuyPrice: Double = 0.0,
+    @ColumnInfo(name = "total_buy_cost") val totalBuyCost: Double = 0.0,
+    @ColumnInfo(name = "extra_expense") val extraExpense: Double = 0.0,
+    @ColumnInfo(name = "instant_rebate") val instantRebate: Double = 0.0,
+    @ColumnInfo(name = "price_drop_loss") val priceDropLoss: Double = 0.0,
+    @ColumnInfo(name = "sold_qty_override") val soldQtyOverride: Int = 0,
+    @ColumnInfo(name = "direct_sales_revenue") val directSalesRevenue: Double = 0.0,
+    @ColumnInfo(name = "claimed_bonus") val claimedBonus: Double = 0.0,
+    @ColumnInfo(name = "action_id") val actionId: String = "",
+    @ColumnInfo(name = "status") val status: String = LiftingStatus.active.name,
+    @ColumnInfo(name = "note") val note: String = ""
+)
+
+fun LiftingBatchEntity.toDomain() = LiftingBatch(
+    id = id,
+    brandId = brandId,
+    title = title,
+    modelName = modelName,
+    supplierName = supplierName,
+    liftingDateMillis = Fmt.parseIsoToMillis(liftingDate),
+    liftedQty = liftedQty,
+    unitBuyPrice = unitBuyPrice,
+    totalBuyCost = totalBuyCost,
+    extraExpense = extraExpense,
+    instantRebate = instantRebate,
+    priceDropLoss = priceDropLoss,
+    soldQtyOverride = soldQtyOverride,
+    directSalesRevenue = directSalesRevenue,
+    claimedBonus = claimedBonus,
+    actionId = actionId,
+    status = LiftingStatus.entries.firstOrNull { it.name == status } ?: LiftingStatus.active,
+    note = note
+)
+
+fun LiftingBatch.toEntity() = LiftingBatchEntity(
+    id = id,
+    brandId = brandId,
+    title = title,
+    modelName = modelName,
+    supplierName = supplierName,
+    liftingDate = Fmt.dateIso(liftingDateMillis),
+    liftedQty = liftedQty,
+    unitBuyPrice = unitBuyPrice,
+    totalBuyCost = totalBuyCost,
+    extraExpense = extraExpense,
+    instantRebate = instantRebate,
+    priceDropLoss = priceDropLoss,
+    soldQtyOverride = soldQtyOverride,
+    directSalesRevenue = directSalesRevenue,
+    claimedBonus = claimedBonus,
+    actionId = actionId,
+    status = status.name,
+    note = note
+)
+
+@Entity(tableName = "offer_actions")
+data class OfferActionEntity(
+    @PrimaryKey @ColumnInfo(name = "id") val id: String,
+    @ColumnInfo(name = "brand_id") val brandId: String,
+    @ColumnInfo(name = "title") val title: String,
+    @ColumnInfo(name = "category") val category: String = OfferActionCategory.salesSlab.name,
+    @ColumnInfo(name = "period_label") val periodLabel: String = "",
+    @ColumnInfo(name = "start_date") val startDate: String,
+    @ColumnInfo(name = "end_date") val endDate: String? = null,
+    @ColumnInfo(name = "target_qty") val targetQty: Int = 0,
+    @ColumnInfo(name = "achieved_qty_override") val achievedQtyOverride: Int = 0,
+    @ColumnInfo(name = "target_amount") val targetAmount: Double = 0.0,
+    @ColumnInfo(name = "achieved_amount_override") val achievedAmountOverride: Double = 0.0,
+    @ColumnInfo(name = "expected_reward_amount") val expectedRewardAmount: Double = 0.0,
+    @ColumnInfo(name = "received_reward_amount") val receivedRewardAmount: Double = 0.0,
+    @ColumnInfo(name = "action_cost") val actionCost: Double = 0.0,
+    @ColumnInfo(name = "status") val status: String = OfferActionStatus.inProgress.name,
+    @ColumnInfo(name = "what_happened_note") val whatHappenedNote: String = ""
+)
+
+fun OfferActionEntity.toDomain() = OfferAction(
+    id = id,
+    brandId = brandId,
+    title = title,
+    category = OfferActionCategory.entries.firstOrNull { it.name == category } ?: OfferActionCategory.salesSlab,
+    periodLabel = periodLabel,
+    startDateMillis = Fmt.parseIsoToMillis(startDate),
+    endDateMillis = endDate?.let { Fmt.parseIsoToMillis(it) },
+    targetQty = targetQty,
+    achievedQtyOverride = achievedQtyOverride,
+    targetAmount = targetAmount,
+    achievedAmountOverride = achievedAmountOverride,
+    expectedRewardAmount = expectedRewardAmount,
+    receivedRewardAmount = receivedRewardAmount,
+    actionCost = actionCost,
+    status = OfferActionStatus.entries.firstOrNull { it.name == status } ?: OfferActionStatus.inProgress,
+    whatHappenedNote = whatHappenedNote
+)
+
+fun OfferAction.toEntity() = OfferActionEntity(
+    id = id,
+    brandId = brandId,
+    title = title,
+    category = category.name,
+    periodLabel = periodLabel,
+    startDate = Fmt.dateIso(startDateMillis),
+    endDate = endDateMillis?.let { Fmt.dateIso(it) },
+    targetQty = targetQty,
+    achievedQtyOverride = achievedQtyOverride,
+    targetAmount = targetAmount,
+    achievedAmountOverride = achievedAmountOverride,
+    expectedRewardAmount = expectedRewardAmount,
+    receivedRewardAmount = receivedRewardAmount,
+    actionCost = actionCost,
+    status = status.name,
+    whatHappenedNote = whatHappenedNote
 )

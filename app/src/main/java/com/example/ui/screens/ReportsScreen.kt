@@ -20,7 +20,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.TrendingUp
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -67,7 +70,8 @@ private enum class ChartMetric(val label: String) {
 @Composable
 fun ReportsScreen(
     state: TrackerUiState,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onOpenProfitLoss: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var chartMetric by remember { mutableStateOf(ChartMetric.QTY) }
@@ -119,6 +123,9 @@ fun ReportsScreen(
                                 appendLine("দৈনিক নগদ/কার্ড বিক্রি: ${state.totalDailySalesEntries} এন্ট্রি (${Fmt.qty(state.totalDailySalesQty)} পিস) — ${Fmt.taka(state.totalDailySalesAmount)}")
                                 appendLine("ইনসেনটিভ নিয়ম: ${state.incentives.size} টি")
                                 appendLine("ক্লেইম — অপেক্ষমাণ: ${Fmt.taka(state.totalPendingClaimsAmount)} | পরিশোধিত: ${Fmt.taka(state.totalPaidClaimsAmount)}")
+                                val pnl = state.pnlSummary
+                                appendLine("প্রোডাক্ট লাভ: ${signedTakaStr(pnl.grossProductProfit)} | লিফটিং সমন্বয়: ${signedTakaStr(pnl.liftingUnlinkedNetContribution)} | অ্যাকশন নিট: ${signedTakaStr(pnl.actionDirectNet)}")
+                                appendLine("সর্বমোট নিট লাভ/লস: ${signedTakaStr(pnl.totalNetProfit)} (${Fmt.percent(pnl.totalProfitMarginPercent)})")
                                 appendLine("কিস্তি বিক্রি: ${state.totalInstallmentSalesCount} টি")
                                 appendLine("পার্টনার পাওনা: ${Fmt.taka(state.totalPartnerDue)} | ব্যাংকে এসেছে: ${Fmt.taka(state.totalPartnerReceived)} | বাকি: ${Fmt.taka(state.totalPartnerOutstanding)}")
                                 if (state.overdueSettlementCount > 0) {
@@ -289,6 +296,50 @@ fun ReportsScreen(
                                 )
                             }
                         }
+                    }
+                }
+            }
+
+            item {
+                val pnl = state.pnlSummary
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "প্রফিট ও লস (P&L) সারসংক্ষেপ",
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 15.sp,
+                        color = AppColors.TextPrimary
+                    )
+                    FilledTonalButton(
+                        onClick = onOpenProfitLoss,
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = AppColors.PrimarySoft,
+                            contentColor = AppColors.PrimaryDark
+                        )
+                    ) {
+                        Icon(Icons.Outlined.TrendingUp, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("বিস্তারিত P&L", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                FirozaCard(onClick = onOpenProfitLoss) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        ReportLine("মোট প্রোডাক্ট বিক্রি ও খরচ", "${Fmt.taka(pnl.totalSalesRevenue)} / ${Fmt.taka(pnl.totalProductCost)}")
+                        ReportLine("প্রোডাক্ট বিক্রি লাভ", signedTakaStr(pnl.grossProductProfit))
+                        ReportLine("লিফটিং ব্যাচ লাভ-ক্ষতি (${state.liftingBatches.size} টি)", signedTakaStr(pnl.totalLiftingSoldProfit))
+                        ReportLine("অ্যাকশন ও অফার নিট (${state.offerActions.size} টি)", signedTakaStr(pnl.actionDirectNet))
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = AppColors.Border)
+                        ReportLine("সর্বমোট নিট লাভ / লস", "${signedTakaStr(pnl.totalNetProfit)} (${Fmt.percent(pnl.totalProfitMarginPercent)})", bold = true)
                     }
                 }
             }

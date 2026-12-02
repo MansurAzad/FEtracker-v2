@@ -27,6 +27,7 @@ import androidx.compose.material.icons.outlined.PointOfSale
 import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Storefront
+import androidx.compose.material.icons.outlined.TrendingUp
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -135,6 +136,15 @@ fun HelpGuideScreen(onBack: () -> Unit) {
             body = "• উল্টানো, বাঁকা বা যেকোনো কোণে থাকা ১ডি বারকোড, QR ও ১৫ ডিজিট IMEI তাৎক্ষণিক শনাক্ত হয়।\n" +
                 "• ফোনের বক্সের খুব ছোট বা ঝাপসা স্টিকারের জন্য ফ্ল্যাশ, ২x-৪x ম্যাক্রো জুম এবং \"তীক্ষ্ণ স্ক্যান\" বাটন ব্যবহার করুন — অথবা গ্যালারি থেকে ছবি বেছে নিন।\n" +
                 "• সবুজ সিগন্যাল ও সংক্ষিপ্ত টোন মানে কোড/IMEI Luhn-যাচাইকৃত সঠিক; হলুদ সতর্কতা মানে আগে বিক্রি হওয়া ডুপ্লিকেট IMEI বা সংক্ষিপ্ত ফরম্যাট; লাল সিগন্যাল ও এরর টোন মানে অবৈধ চেক-ডিজিট বা ভুল মোড।"
+        ),
+        GuideSection(
+            icon = Icons.Outlined.TrendingUp,
+            color = AppColors.Success,
+            soft = AppColors.SuccessSoft,
+            title = "১০. প্রফিট-লস, লিফটিং ও অফার অ্যাকশন",
+            body = "• নগদ ও কিস্তি বিক্রির ফর্মে কেনা দাম (অথবা লিফটিং ব্যাচ) যুক্ত করলে প্রতিটি প্রোডাক্ট ও মডেলের নিট লাভ/লস স্বয়ংক্রিয়ভাবে হিসাব হয়।\n" +
+                "• \"লিফটিং P&L\" ট্যাবে প্রতিটি চালানের কেনা বিল, পরিবহন খরচ, ইনস্ট্যান্ট রিবেট, প্রাইস ড্রপ লস ও বাকি স্টকের দাম আলাদাভাবে ট্র্যাক করা যায়।\n" +
+                "• \"অ্যাকশন / অফার\" ট্যাবে মাস শেষে বা অফার শেষে কত পিস অ্যাসিভ হলো, কী বাকি রইল এবং বোনাস ও খরচ বাদে নিট লাভ কত হলো তা দেখা যায়।"
         )
     )
 

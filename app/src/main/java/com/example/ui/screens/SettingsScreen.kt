@@ -75,6 +75,7 @@ fun SettingsScreen(
     onBackupJson: () -> Unit,
     onBackupDatabase: () -> Unit,
     onExportCsv: () -> Unit,
+    onExportProfitLossCsv: () -> Unit = {},
     onPickRestoreUri: (Uri, (Result<ParsedBackup>) -> Unit) -> Unit,
     onConfirmRestore: (ParsedBackup) -> Unit,
     onClearAllData: () -> Unit,
@@ -238,6 +239,8 @@ fun SettingsScreen(
                     DbStatRow("ক্লেইম", "${state.claims.size} টি")
                     DbStatRow("কিস্তি বিক্রি", "${state.installmentSales.size} টি")
                     DbStatRow("ব্যাংক রিসিট", "${state.receiptCount} টি")
+                    DbStatRow("লিফটিং ব্যাচ", "${state.liftingBatches.size} টি")
+                    DbStatRow("অফার ও অ্যাকশন", "${state.offerActions.size} টি")
                     DbStatRow("স্ক্যান হিস্ট্রি", "${state.scanHistory.size} টি")
 
                     Spacer(modifier = Modifier.height(6.dp))
@@ -342,6 +345,24 @@ fun SettingsScreen(
                 Icon(Icons.Outlined.TableView, contentDescription = null)
                 Spacer(modifier = Modifier.width(8.dp))
                 Text("কিস্তি হিসাব CSV ডাউনলোড", fontWeight = FontWeight.SemiBold)
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            OutlinedButton(
+                onClick = onExportProfitLossCsv,
+                enabled = !state.isBusy,
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, AppColors.Primary),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = AppColors.Primary),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
+                    .testTag("export_pnl_csv_button")
+            ) {
+                Icon(Icons.Outlined.TableView, contentDescription = null)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("লাভ-ক্ষতি ও লিফটিং CSV ডাউনলোড", fontWeight = FontWeight.SemiBold)
             }
 
             Spacer(modifier = Modifier.height(4.dp))

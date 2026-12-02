@@ -80,6 +80,7 @@ fun AddInstallmentSaleScreen(
     initialBrandId: String? = null,
     initialPartnerId: String? = null,
     initialImei: String? = null,
+    initialLiftingId: String? = null,
     scannedImei: String? = null,
     onConsumeScannedImei: () -> Unit = {},
     onScanImei: () -> Unit = {},
@@ -89,11 +90,22 @@ fun AddInstallmentSaleScreen(
     val existing = remember(saleId, state.installmentSales) {
         saleId?.let { id -> state.installmentSales.firstOrNull { it.id == id } }
     }
+    val initialLifting = remember(initialLiftingId, state.liftingBatches) {
+        initialLiftingId?.let { id -> state.liftingBatches.firstOrNull { it.id == id } }
+    }
 
-    var brandId by remember(existing, initialBrandId) {
-        mutableStateOf(existing?.brandId ?: initialBrandId ?: "xiaomi")
+    var brandId by remember(existing, initialBrandId, initialLifting) {
+        mutableStateOf(existing?.brandId ?: initialLifting?.brandId ?: initialBrandId ?: "xiaomi")
     }
     var brandExpanded by remember { mutableStateOf(false) }
+
+    var liftingId by remember(existing, initialLiftingId) {
+        mutableStateOf(existing?.liftingId ?: initialLiftingId.orEmpty())
+    }
+    var liftingExpanded by remember { mutableStateOf(false) }
+    val brandLiftings = remember(state.liftingBatches, brandId) {
+        state.liftingBatches.filter { it.brandId == brandId }
+    }
 
     val availablePartners = remember(brandId) { partnersForBrand(brandId) }
     var partnerId by remember(existing, initialPartnerId) {
@@ -126,7 +138,9 @@ fun AddInstallmentSaleScreen(
     var customPartner by remember(existing) { mutableStateOf(existing?.customPartnerName.orEmpty()) }
     var customerName by remember(existing) { mutableStateOf(existing?.customerName.orEmpty()) }
     var customerPhone by remember(existing) { mutableStateOf(existing?.customerPhone.orEmpty()) }
-    var model by remember(existing) { mutableStateOf(existing?.model.orEmpty()) }
+    var model by remember(existing, initialLifting) {
+        mutableStateOf(existing?.model ?: initialLifting?.modelName.orEmpty())
+    }
     var imei by remember(existing, initialImei) { mutableStateOf(existing?.imei ?: initialImei.orEmpty()) }
     LaunchedEffect(scannedImei) {
         if (!scannedImei.isNullOrBlank()) {
@@ -149,6 +163,16 @@ fun AddInstallmentSaleScreen(
             if (existing != null && existing.downPayment > 0.0) Fmt.formatSimpleNumber(existing.downPayment) else ""
         )
     }
+    var costPriceText by remember(existing, initialLifting) {
+        val defaultCost = existing?.costPrice?.takeIf { it > 0.0 }
+            ?: initialLifting?.effectiveUnitCost?.takeIf { it > 0.0 }
+        mutableStateOf(if (defaultCost != null) Fmt.formatSimpleNumber(defaultCost) else "")
+    }
+    var extraCostText by remember(existing) {
+        mutableStateOf(
+            if (existing != null && existing.extraCost > 0.0) Fmt.formatSimpleNumber(existing.extraCost) else ""
+        )
+    }
     var appId by remember(existing) { mutableStateOf(existing?.partnerApplicationId.orEmpty()) }
     var note by remember(existing) { mutableStateOf(existing?.note.orEmpty()) }
     var syncTarget by remember(existing) { mutableStateOf(existing == null) }
@@ -159,6 +183,14 @@ fun AddInstallmentSaleScreen(
     val total = if (emi > 0.0) emi else cash
     val down = downPaymentText.trim().toDoubleOrNull() ?: 0.0
     val due = (total - down).coerceAtLeast(0.0)
+    val costPrice = costPriceText.trim().toDoubleOrNull() ?: 0.0
+    val extraCost = extraCostText.trim().toDoubleOrNull() ?: 0.0
+    val selectedLifting = remember(liftingId, state.liftingBatches) {
+        state.liftingBatches.firstOrNull { it.id == liftingId }
+    }
+    val effectiveUnitCost = if (costPrice > 0.0) costPrice else (selectedLifting?.effectiveUnitCost ?: 0.0)
+    val totalCostPreview = if (effectiveUnitCost > 0.0) effectiveUnitCost + extraCost else 0.0
+    val profitPreview = if (effectiveUnitCost > 0.0) total - totalCostPreview else 0.0
 
     val partner = partnerById(partnerId)
     val showWarning = partner.verification == PartnerVerification.notFound ||
@@ -492,6 +524,121 @@ fun AddInstallmentSaleScreen(
                 }
             }
 
+            if (brandLiftings.isNotEmpty()) {
+                ExposedDropdownMenuBox(
+                    expanded = liftingExpanded,
+                    onExpandedChange = { liftingExpanded = it }
+                ) {
+                    OutlinedTextField(
+                        value = selectedLifting?.let { "${it.title} (${Fmt.taka(it.effectiveUnitCost)}/পিস)" }
+                            ?: "কোনো লিফটিং ব্যাচের সাথে যুক্ত নয়",
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("লিফটিং ব্যাচ (ঐচ্ছিক — স্টক লিংক)") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = liftingExpanded) },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                    )
+                    ExposedDropdownMenu(
+                        expanded = liftingExpanded,
+                        onDismissRequest = { liftingExpanded = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("কোনো লিফটিং-এর সাথে যুক্ত নয়") },
+                            onClick = {
+                                liftingId = ""
+                                liftingExpanded = false
+                            }
+                        )
+                        brandLiftings.forEach { batch ->
+                            DropdownMenuItem(
+                                text = { Text("${batch.title} • ${Fmt.taka(batch.effectiveUnitCost)}") },
+                                onClick = {
+                                    liftingId = batch.id
+                                    if (costPriceText.isBlank() && batch.effectiveUnitCost > 0.0) {
+                                        costPriceText = Fmt.formatSimpleNumber(batch.effectiveUnitCost)
+                                    }
+                                    if (model.isBlank() && batch.modelName.isNotBlank()) {
+                                        model = batch.modelName
+                                    }
+                                    liftingExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                OutlinedTextField(
+                    value = costPriceText,
+                    onValueChange = { costPriceText = it },
+                    label = { Text("ফোনের কেনা দাম (৳)") },
+                    placeholder = { Text("লাভ-ক্ষতির জন্য", fontSize = 12.sp) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .weight(1.1f)
+                        .testTag("installment_cost_price_input")
+                )
+                OutlinedTextField(
+                    value = extraCostText,
+                    onValueChange = { extraCostText = it },
+                    label = { Text("অতিরিক্ত খরচ / ফি (৳)") },
+                    placeholder = { Text("ঐচ্ছিক", fontSize = 12.sp) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            if (effectiveUnitCost > 0.0 && total > 0.0) {
+                val isProfit = profitPreview >= 0.0
+                val cardBg = if (isProfit) AppColors.SuccessSoft else AppColors.DangerSoft
+                val cardFg = if (isProfit) AppColors.Success else AppColors.Danger
+                val marginPct = if (totalCostPreview > 0.0) (profitPreview / totalCostPreview * 100.0) else 0.0
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(cardBg)
+                        .padding(14.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (isProfit) "কিস্তি বিক্রিতে আনুমানিক লাভ" else "সতর্কতা — এই কিস্তি বিক্রিতে লস!",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.5.sp,
+                                color = cardFg
+                            )
+                            Text(
+                                text = "মোট খরচ: ${Fmt.taka(totalCostPreview)} • মার্জিন ${Fmt.percent(marginPct)}",
+                                fontSize = 12.sp,
+                                color = AppColors.TextSecondary
+                            )
+                        }
+                        Text(
+                            text = "${if (isProfit) "+" else "-"}${Fmt.taka(kotlin.math.abs(profitPreview))}",
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 16.5.sp,
+                            color = cardFg
+                        )
+                    }
+                }
+            }
+
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -676,7 +823,10 @@ fun AddInstallmentSaleScreen(
                                     partnerApplicationId = appId.trim(),
                                     expectedSettlementDateMillis = expectedDateMillis,
                                     receipts = existing?.receipts ?: emptyList(),
-                                    note = note.trim()
+                                    note = note.trim(),
+                                    costPrice = effectiveUnitCost,
+                                    extraCost = extraCost,
+                                    liftingId = liftingId
                                 ),
                                 existing == null && syncTarget
                             )

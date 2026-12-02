@@ -4,6 +4,14 @@ import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.core.analytics.BrandPnLSummary
+import com.example.core.analytics.LiftingPnL
+import com.example.core.analytics.OfferActionPnL
+import com.example.core.analytics.OverallPnLSummary
+import com.example.core.analytics.PeriodPnLSummary
+import com.example.core.analytics.ProductModelPnL
+import com.example.core.analytics.ProfitLossCalculator
+import com.example.core.analytics.SaleItemPnL
 import com.example.core.constants.brandById
 import com.example.core.utils.Fmt
 import com.example.data.backup.BackupService
@@ -15,6 +23,8 @@ import com.example.data.model.ClaimStatus
 import com.example.data.model.DailySale
 import com.example.data.model.IncentiveRule
 import com.example.data.model.InstallmentSale
+import com.example.data.model.LiftingBatch
+import com.example.data.model.OfferAction
 import com.example.data.model.ScanHistoryRecord
 import com.example.data.model.SettlementReceipt
 import com.example.data.model.ShopProfile
@@ -34,6 +44,8 @@ data class TrackerUiState(
     val dailySales: List<DailySale> = emptyList(),
     val installmentSales: List<InstallmentSale> = emptyList(),
     val scanHistory: List<ScanHistoryRecord> = emptyList(),
+    val liftingBatches: List<LiftingBatch> = emptyList(),
+    val offerActions: List<OfferAction> = emptyList(),
     val shopProfile: ShopProfile = ShopProfile(),
     val lastBackupAtMillis: Long? = null,
     val isLoading: Boolean = true,
@@ -51,7 +63,54 @@ data class TrackerUiState(
             installmentSales.size +
             receiptCount +
             scanHistory.size +
+            liftingBatches.size +
+            offerActions.size +
             policyNotes.count { it.note.isNotBlank() }
+
+    val saleItemPnLs: List<SaleItemPnL> by lazy {
+        ProfitLossCalculator.computeSaleItems(dailySales, installmentSales, liftingBatches)
+    }
+
+    val productModelPnLs: List<ProductModelPnL> by lazy {
+        ProfitLossCalculator.computeProductModels(saleItemPnLs)
+    }
+
+    val liftingPnLs: List<LiftingPnL> by lazy {
+        ProfitLossCalculator.computeLiftingPnLs(liftingBatches, saleItemPnLs)
+    }
+
+    val offerActionPnLs: List<OfferActionPnL> by lazy {
+        ProfitLossCalculator.computeOfferActionPnLs(offerActions, liftingPnLs)
+    }
+
+    val pnlSummary: OverallPnLSummary by lazy {
+        ProfitLossCalculator.computeOverallSummary(saleItemPnLs, claims, liftingPnLs, offerActionPnLs)
+    }
+
+    val brandPnLSummaries: List<BrandPnLSummary> by lazy {
+        ProfitLossCalculator.computeBrandSummaries(saleItemPnLs, claims, liftingPnLs, offerActionPnLs)
+    }
+
+    val periodPnLSummaries: List<PeriodPnLSummary> by lazy {
+        ProfitLossCalculator.computePeriodSummaries(saleItemPnLs, claims, liftingPnLs, offerActionPnLs)
+    }
+
+    fun brandPnL(brandId: String): BrandPnLSummary =
+        brandPnLSummaries.firstOrNull { it.brandId == brandId } ?: BrandPnLSummary(
+            brandId = brandId,
+            soldQty = 0,
+            missingCostCount = 0,
+            revenue = 0.0,
+            cost = 0.0,
+            productProfit = 0.0,
+            approvedPaidClaims = 0.0,
+            liftingAdjustments = 0.0,
+            actionNet = 0.0,
+            netProfit = 0.0,
+            activeActionsCount = 0,
+            achievedActionsCount = 0,
+            missedActionsCount = 0
+        )
 
     val totalTargetAmount: Double
         get() = targets.sumOf { it.targetAmount }
@@ -236,6 +295,58 @@ data class TrackerUiState(
         }
         return rows.joinToString("\n")
     }
+
+    fun profitLossCsv(): String {
+        fun esc(v: String) = "\"${v.replace("\"", "\"\"")}\""
+        val rows = mutableListOf<String>()
+        rows.add("Section,Brand,Title/Model,Qty,Revenue/Expected,Cost/Invested,Bonus/Rebate,Net Profit/Loss,Status/Note")
+        for (p in productModelPnLs) {
+            rows.add(
+                listOf(
+                    "Product",
+                    brandById(p.brandId).name,
+                    esc(p.modelName),
+                    p.totalQty.toString(),
+                    Fmt.formatSimpleNumber(p.totalRevenue),
+                    Fmt.formatSimpleNumber(p.totalCost),
+                    "0",
+                    Fmt.formatSimpleNumber(p.netProfit),
+                    esc(if (p.missingCostQty > 0) "${p.missingCostQty} missing cost" else "Tracked")
+                ).joinToString(",")
+            )
+        }
+        for (l in liftingPnLs) {
+            rows.add(
+                listOf(
+                    "Lifting",
+                    brandById(l.batch.brandId).name,
+                    esc(l.batch.title),
+                    "${l.totalSoldQty}/${l.batch.liftedQty}",
+                    Fmt.formatSimpleNumber(l.totalRevenue),
+                    Fmt.formatSimpleNumber(l.batch.netInvestment),
+                    Fmt.formatSimpleNumber(l.batch.instantRebate + l.batch.claimedBonus),
+                    Fmt.formatSimpleNumber(l.soldUnitsNetProfit),
+                    esc(l.batch.status.labelBn)
+                ).joinToString(",")
+            )
+        }
+        for (a in offerActionPnLs) {
+            rows.add(
+                listOf(
+                    "Action",
+                    brandById(a.action.brandId).name,
+                    esc(a.action.title),
+                    "${a.effectiveAchievedQty}/${a.action.targetQty}",
+                    Fmt.formatSimpleNumber(a.action.expectedRewardAmount),
+                    Fmt.formatSimpleNumber(a.action.actionCost),
+                    Fmt.formatSimpleNumber(a.action.receivedRewardAmount),
+                    Fmt.formatSimpleNumber(a.combinedActionNetProfit),
+                    esc(a.outcomeSummaryBn)
+                ).joinToString(",")
+            )
+        }
+        return rows.joinToString("\n")
+    }
 }
 
 class TrackerViewModel(application: Application) : AndroidViewModel(application) {
@@ -264,10 +375,18 @@ class TrackerViewModel(application: Application) : AndroidViewModel(application)
         BaseDataBundle(targets, policyNotes, incentives, claims, dailySales)
     }
 
+    private val extraDataFlow = combine(
+        repository.liftingBatches,
+        repository.offerActions,
+        repository.scanHistory
+    ) { liftings, actions, scans ->
+        ExtraDataBundle(liftings, actions, scans)
+    }
+
     val uiState: StateFlow<TrackerUiState> = combine(
         baseDataFlow,
         repository.installmentSales,
-        repository.scanHistory,
+        extraDataFlow,
         repository.shopProfile,
         repository.lastBackupAtMillis,
         initialized,
@@ -276,8 +395,7 @@ class TrackerViewModel(application: Application) : AndroidViewModel(application)
         val data = values[0] as BaseDataBundle
         @Suppress("UNCHECKED_CAST")
         val sales = values[1] as List<InstallmentSale>
-        @Suppress("UNCHECKED_CAST")
-        val scans = values[2] as List<ScanHistoryRecord>
+        val extra = values[2] as ExtraDataBundle
         val profile = values[3] as ShopProfile
         val lastBackup = values[4] as Long?
         val isInit = values[5] as Boolean
@@ -289,7 +407,9 @@ class TrackerViewModel(application: Application) : AndroidViewModel(application)
             claims = data.claims,
             dailySales = data.dailySales,
             installmentSales = sales,
-            scanHistory = scans,
+            scanHistory = extra.scanHistory,
+            liftingBatches = extra.liftingBatches,
+            offerActions = extra.offerActions,
             shopProfile = profile,
             lastBackupAtMillis = lastBackup,
             isLoading = !isInit,
@@ -308,6 +428,12 @@ class TrackerViewModel(application: Application) : AndroidViewModel(application)
         val incentives: List<IncentiveRule>,
         val claims: List<Claim>,
         val dailySales: List<DailySale>
+    )
+
+    private data class ExtraDataBundle(
+        val liftingBatches: List<LiftingBatch>,
+        val offerActions: List<OfferAction>,
+        val scanHistory: List<ScanHistoryRecord>
     )
 
     fun updateTarget(brandId: String, target: BrandTarget) {
@@ -431,6 +557,30 @@ class TrackerViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun saveLiftingBatch(batch: LiftingBatch) {
+        viewModelScope.launch {
+            repository.saveLiftingBatch(batch)
+        }
+    }
+
+    fun removeLiftingBatch(id: String) {
+        viewModelScope.launch {
+            repository.removeLiftingBatch(id)
+        }
+    }
+
+    fun saveOfferAction(action: OfferAction) {
+        viewModelScope.launch {
+            repository.saveOfferAction(action)
+        }
+    }
+
+    fun removeOfferAction(id: String) {
+        viewModelScope.launch {
+            repository.removeOfferAction(id)
+        }
+    }
+
     fun backupJson(onResult: (Result<String>) -> Unit) {
         if (busy.value) return
         val ctx = getApplication<Application>().applicationContext
@@ -447,6 +597,8 @@ class TrackerViewModel(application: Application) : AndroidViewModel(application)
                     policyNotes = state.policyNotes,
                     dailySales = state.dailySales,
                     scanHistory = state.scanHistory,
+                    liftingBatches = state.liftingBatches,
+                    offerActions = state.offerActions,
                     appVersion = APP_VERSION
                 )
                 repository.markBackupDone()
@@ -548,6 +700,27 @@ class TrackerViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun exportProfitLossCsv(onResult: (Result<String>) -> Unit) {
+        if (busy.value) return
+        val ctx = getApplication<Application>().applicationContext
+        val csv = uiState.value.profitLossCsv()
+        viewModelScope.launch {
+            busy.value = true
+            val res = runCatching {
+                val file = BackupService.createCsvFile(ctx, "firoza_profit_loss", csv)
+                BackupService.shareFile(
+                    context = ctx,
+                    file = file,
+                    mimeType = "text/csv",
+                    text = "লাভ-ক্ষতি, লিফটিং ও অফার অ্যাকশন রিপোর্ট (CSV)"
+                )
+                file.name
+            }
+            busy.value = false
+            onResult(res)
+        }
+    }
+
     fun readBackupFromUri(uri: Uri, onParsed: (Result<ParsedBackup>) -> Unit) {
         val ctx = getApplication<Application>().applicationContext
         viewModelScope.launch {
@@ -571,7 +744,9 @@ class TrackerViewModel(application: Application) : AndroidViewModel(application)
                     sales = backup.installmentSales,
                     policyNotes = backup.policyNotes,
                     dailySalesList = backup.dailySales,
-                    scanHistoryList = backup.scanHistory
+                    scanHistoryList = backup.scanHistory,
+                    liftingBatchesList = backup.liftingBatches,
+                    offerActionsList = backup.offerActions
                 )
             }
             busy.value = false

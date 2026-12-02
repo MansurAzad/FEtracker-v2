@@ -18,6 +18,8 @@ import com.example.data.model.ClaimStatus
 import com.example.data.model.DailySale
 import com.example.data.model.IncentiveRule
 import com.example.data.model.InstallmentSale
+import com.example.data.model.LiftingBatch
+import com.example.data.model.OfferAction
 import com.example.data.model.ScanHistoryRecord
 import com.example.data.model.SettlementReceipt
 import com.example.data.model.ShopProfile
@@ -60,6 +62,14 @@ class TrackerRepository(private val context: Context) {
     }
 
     val scanHistory: Flow<List<ScanHistoryRecord>> = dao.observeScanHistory().map { list ->
+        list.map { it.toDomain() }
+    }
+
+    val liftingBatches: Flow<List<LiftingBatch>> = dao.observeLiftingBatches().map { list ->
+        list.map { it.toDomain() }
+    }
+
+    val offerActions: Flow<List<OfferAction>> = dao.observeOfferActions().map { list ->
         list.map { it.toDomain() }
     }
 
@@ -198,6 +208,22 @@ class TrackerRepository(private val context: Context) {
         dao.clearAllScanHistory()
     }
 
+    suspend fun saveLiftingBatch(batch: LiftingBatch) {
+        dao.upsertLiftingBatch(batch.toEntity())
+    }
+
+    suspend fun removeLiftingBatch(id: String) {
+        dao.deleteLiftingBatch(id)
+    }
+
+    suspend fun saveOfferAction(action: OfferAction) {
+        dao.upsertOfferAction(action.toEntity())
+    }
+
+    suspend fun removeOfferAction(id: String) {
+        dao.deleteOfferAction(id)
+    }
+
     suspend fun importAll(
         targets: List<BrandTarget>,
         incentives: List<IncentiveRule>,
@@ -205,7 +231,9 @@ class TrackerRepository(private val context: Context) {
         sales: List<InstallmentSale>,
         policyNotes: List<BrandPolicyNote> = emptyList(),
         dailySalesList: List<DailySale> = emptyList(),
-        scanHistoryList: List<ScanHistoryRecord> = emptyList()
+        scanHistoryList: List<ScanHistoryRecord> = emptyList(),
+        liftingBatchesList: List<LiftingBatch> = emptyList(),
+        offerActionsList: List<OfferAction> = emptyList()
     ) {
         val orderedTargets = orderTargets(targets)
         val saleEntities = sales.map { it.toEntity() }
@@ -218,7 +246,9 @@ class TrackerRepository(private val context: Context) {
             receipts = receiptEntities,
             policyNotes = policyNotes.map { it.toEntity() },
             dailySales = dailySalesList.map { it.toEntity() },
-            scanHistory = scanHistoryList.map { it.toEntity() }
+            scanHistory = scanHistoryList.map { it.toEntity() },
+            liftingBatches = liftingBatchesList.map { it.toEntity() },
+            offerActions = offerActionsList.map { it.toEntity() }
         )
     }
 
@@ -230,7 +260,9 @@ class TrackerRepository(private val context: Context) {
             sales = emptyList(),
             policyNotes = emptyList(),
             dailySalesList = emptyList(),
-            scanHistoryList = emptyList()
+            scanHistoryList = emptyList(),
+            liftingBatchesList = emptyList(),
+            offerActionsList = emptyList()
         )
     }
 

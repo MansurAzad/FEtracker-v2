@@ -27,6 +27,7 @@ import androidx.compose.material.icons.outlined.Calculate
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Payments
 import androidx.compose.material.icons.outlined.PendingActions
 import androidx.compose.material.icons.outlined.PhoneAndroid
@@ -35,7 +36,10 @@ import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.TrendingDown
+import androidx.compose.material.icons.outlined.TrendingUp
 import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -80,6 +84,9 @@ fun DashboardScreen(
     onAddSale: () -> Unit,
     onAddClaim: () -> Unit,
     onOpenReports: () -> Unit,
+    onOpenProfitLoss: () -> Unit,
+    onOpenLiftings: () -> Unit,
+    onOpenOfferActions: () -> Unit,
     onOpenScanner: () -> Unit,
     onOpenScanHistory: () -> Unit,
     modifier: Modifier = Modifier
@@ -285,6 +292,32 @@ fun DashboardScreen(
                         Text("স্ক্যান ও QR", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     }
                     FilledTonalButton(
+                        onClick = onOpenProfitLoss,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = AppColors.SuccessSoft,
+                            contentColor = AppColors.Success
+                        ),
+                        modifier = Modifier.testTag("dashboard_quick_pnl")
+                    ) {
+                        Icon(Icons.Outlined.TrendingUp, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("লাভ-ক্ষতি", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    }
+                    FilledTonalButton(
+                        onClick = onOpenOfferActions,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = AppColors.PrimarySoft,
+                            contentColor = AppColors.PrimaryDark
+                        ),
+                        modifier = Modifier.testTag("dashboard_quick_actions")
+                    ) {
+                        Icon(Icons.Outlined.Inventory2, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("লিফটিং/অ্যাকশন", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    }
+                    FilledTonalButton(
                         onClick = onOpenReports,
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.filledTonalButtonColors(
@@ -296,6 +329,106 @@ fun DashboardScreen(
                         Icon(Icons.Outlined.BarChart, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("রিপোর্ট", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    }
+                }
+            }
+
+            item {
+                val pnl = state.pnlSummary
+                val isNetPos = pnl.totalNetProfit >= 0.0
+                val tint = if (isNetPos) AppColors.Success else AppColors.Danger
+                val soft = if (isNetPos) AppColors.SuccessSoft else AppColors.DangerSoft
+                val activeActions = state.offerActionPnLs.count { it.action.status.name == "inProgress" }
+                val achievedActions = state.offerActionPnLs.count {
+                    it.action.status.name == "achieved" || it.action.status.name == "settled"
+                }
+                FirozaCard(
+                    containerColor = soft,
+                    onClick = onOpenProfitLoss,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("dashboard_pnl_summary_card")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(tint.copy(alpha = 0.16f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (isNetPos) Icons.Outlined.TrendingUp else Icons.Outlined.TrendingDown,
+                                    contentDescription = null,
+                                    tint = tint,
+                                    modifier = Modifier.size(26.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "প্রফিট ও লস (P&L) সারসংক্ষেপ",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.5.sp,
+                                    color = AppColors.TextSecondary
+                                )
+                                Text(
+                                    text = signedTakaStr(pnl.totalNetProfit),
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 20.sp,
+                                    color = tint
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Outlined.ChevronRight,
+                                contentDescription = stringResource(R.string.cd_chevron_right),
+                                tint = tint
+                            )
+                        }
+                        HorizontalDivider(color = tint.copy(alpha = 0.18f))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "প্রোডাক্ট: ${signedTakaStr(pnl.grossProductProfit)}",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = AppColors.TextPrimary
+                            )
+                            Text(
+                                text = "লিফটিং: ${signedTakaStr(pnl.totalLiftingSoldProfit)}",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = AppColors.TextPrimary
+                            )
+                            Text(
+                                text = "অ্যাকশন: $achievedActions/${state.offerActions.size}",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = AppColors.PrimaryDark
+                            )
+                        }
+                        if (pnl.missingCostEntriesCount > 0 || activeActions > 0) {
+                            val noteParts = mutableListOf<String>()
+                            if (pnl.missingCostEntriesCount > 0) {
+                                noteParts.add("${pnl.missingCostEntriesCount} টি বিক্রিতে কেনা দাম বাকি")
+                            }
+                            if (activeActions > 0) {
+                                noteParts.add("$activeActions টি চলমান অফার/অ্যাকশন")
+                            }
+                            Text(
+                                text = noteParts.joinToString(" • "),
+                                fontSize = 11.5.sp,
+                                color = AppColors.TextSecondary
+                            )
+                        }
                     }
                 }
             }

@@ -87,6 +87,38 @@ interface TrackerDao {
     @Query("DELETE FROM scan_history")
     suspend fun clearAllScanHistory()
 
+    // ---- Lifting Batches ----
+    @Query("SELECT * FROM lifting_batches ORDER BY lifting_date DESC")
+    fun observeLiftingBatches(): Flow<List<LiftingBatchEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertLiftingBatch(batch: LiftingBatchEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertLiftingBatches(batches: List<LiftingBatchEntity>)
+
+    @Query("DELETE FROM lifting_batches WHERE id = :id")
+    suspend fun deleteLiftingBatch(id: String)
+
+    @Query("DELETE FROM lifting_batches")
+    suspend fun clearAllLiftingBatches()
+
+    // ---- Offer Actions ----
+    @Query("SELECT * FROM offer_actions ORDER BY start_date DESC")
+    fun observeOfferActions(): Flow<List<OfferActionEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertOfferAction(action: OfferActionEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertOfferActions(actions: List<OfferActionEntity>)
+
+    @Query("DELETE FROM offer_actions WHERE id = :id")
+    suspend fun deleteOfferAction(id: String)
+
+    @Query("DELETE FROM offer_actions")
+    suspend fun clearAllOfferActions()
+
     // ---- Installment Sales & Receipts ----
     @Transaction
     @Query("SELECT * FROM installment_sales ORDER BY sale_date DESC")
@@ -150,7 +182,9 @@ interface TrackerDao {
         receipts: List<SettlementReceiptEntity>,
         policyNotes: List<BrandPolicyNoteEntity>,
         dailySales: List<DailySaleEntity>,
-        scanHistory: List<ScanHistoryEntity> = emptyList()
+        scanHistory: List<ScanHistoryEntity> = emptyList(),
+        liftingBatches: List<LiftingBatchEntity> = emptyList(),
+        offerActions: List<OfferActionEntity> = emptyList()
     ) {
         clearAllReceipts()
         clearAllSales()
@@ -160,6 +194,8 @@ interface TrackerDao {
         clearAllTargets()
         clearAllPolicyNotes()
         clearAllScanHistory()
+        clearAllLiftingBatches()
+        clearAllOfferActions()
 
         if (targets.isNotEmpty()) upsertTargets(targets)
         if (incentives.isNotEmpty()) upsertIncentives(incentives)
@@ -171,5 +207,7 @@ interface TrackerDao {
         if (policyNotes.isNotEmpty()) upsertPolicyNotes(policyNotes)
         if (dailySales.isNotEmpty()) upsertDailySales(dailySales)
         if (scanHistory.isNotEmpty()) upsertScanHistoryList(scanHistory)
+        if (liftingBatches.isNotEmpty()) upsertLiftingBatches(liftingBatches)
+        if (offerActions.isNotEmpty()) upsertOfferActions(offerActions)
     }
 }

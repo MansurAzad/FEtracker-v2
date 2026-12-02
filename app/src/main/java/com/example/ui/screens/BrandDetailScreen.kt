@@ -24,9 +24,13 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Payments
 import androidx.compose.material.icons.outlined.PointOfSale
 import androidx.compose.material.icons.outlined.ReceiptLong
+import androidx.compose.material.icons.outlined.TrendingUp
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -87,7 +91,10 @@ fun BrandDetailScreen(
     onOpenClaims: () -> Unit,
     onAddSale: (String) -> Unit,
     onOpenPartners: () -> Unit,
-    onOpenSale: (String) -> Unit
+    onOpenSale: (String) -> Unit,
+    onOpenBrandPnL: (String) -> Unit = {},
+    onAddLiftingForBrand: (String) -> Unit = {},
+    onAddActionForBrand: (String) -> Unit = {}
 ) {
     val brand = brandById(brandId)
     val target = state.targetForBrand(brand.id)
@@ -329,6 +336,83 @@ fun BrandDetailScreen(
                         Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("+ কিস্তি বিক্রি", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    FilledTonalButton(
+                        onClick = { onAddLiftingForBrand(brand.id) },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = AppColors.PrimarySoft,
+                            contentColor = AppColors.PrimaryDark
+                        )
+                    ) {
+                        Icon(Icons.Outlined.Inventory2, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("+ লিফটিং", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    FilledTonalButton(
+                        onClick = { onAddActionForBrand(brand.id) },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = AppColors.WarningSoft,
+                            contentColor = AppColors.Warning
+                        )
+                    ) {
+                        Icon(Icons.Outlined.Flag, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("+ অ্যাকশন", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+
+            item {
+                val bPnL = state.brandPnL(brand.id)
+                val isPos = bPnL.netProfit >= 0.0
+                val pnlTint = if (isPos) AppColors.Success else AppColors.Danger
+                val pnlSoft = if (isPos) AppColors.SuccessSoft else AppColors.DangerSoft
+                FirozaCard(
+                    containerColor = pnlSoft,
+                    onClick = { onOpenBrandPnL(brand.id) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("brand_detail_pnl_card")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Outlined.TrendingUp, contentDescription = null, tint = pnlTint, modifier = Modifier.size(22.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "এই ব্র্যান্ডের লাভ-ক্ষতি ও অ্যাকশন",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.5.sp,
+                                color = AppColors.TextPrimary,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = signedTakaStr(bPnL.netProfit),
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 16.sp,
+                                color = pnlTint
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = pnlTint)
+                        }
+                        HorizontalDivider(color = pnlTint.copy(alpha = 0.2f))
+                        Text(
+                            text = "প্রোডাক্ট: ${signedTakaStr(bPnL.productProfit)} • লিফটিং: ${signedTakaStr(bPnL.liftingAdjustments)} • অ্যাকশন: ${signedTakaStr(bPnL.actionNet)}",
+                            fontSize = 12.sp,
+                            color = AppColors.TextPrimary
+                        )
+                        Text(
+                            text = "অ্যাকশন অবস্থা: অর্জিত ${bPnL.achievedActionsCount} • চলমান ${bPnL.activeActionsCount} • মিসড ${bPnL.missedActionsCount}" +
+                                if (bPnL.missingCostCount > 0) " • ${bPnL.missingCostCount} টি বিক্রিতে কেনা দাম বাকি" else "",
+                            fontSize = 11.5.sp,
+                            color = AppColors.TextSecondary
+                        )
                     }
                 }
             }

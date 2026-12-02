@@ -69,6 +69,8 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.example.ui.navigation.AppRoute
 import com.example.ui.screens.AddEditClaimScreen
+import com.example.ui.screens.AddEditLiftingScreen
+import com.example.ui.screens.AddEditOfferActionScreen
 import com.example.ui.screens.AddEditSaleScreen
 import com.example.ui.screens.AddIncentiveScreen
 import com.example.ui.screens.AddInstallmentSaleScreen
@@ -86,6 +88,7 @@ import com.example.ui.screens.InstallmentDetailScreen
 import com.example.ui.screens.InstallmentsScreen
 import com.example.ui.screens.MoreScreen
 import com.example.ui.screens.PartnersScreen
+import com.example.ui.screens.ProfitLossScreen
 import com.example.ui.screens.RecordReceiptScreen
 import com.example.ui.screens.ReportsScreen
 import com.example.ui.screens.SalesLedgerScreen
@@ -320,6 +323,9 @@ fun FirozaTrackerApp(vm: TrackerViewModel = viewModel()) {
                                     onAddSale = { navController.navigate(AppRoute.AddEditInstallmentSale()) },
                                     onAddClaim = { navController.navigate(AppRoute.AddEditClaim()) },
                                     onOpenReports = { navController.navigate(AppRoute.Reports) },
+                                    onOpenProfitLoss = { navController.navigate(AppRoute.ProfitLoss(initialTab = 0)) },
+                                    onOpenLiftings = { navController.navigate(AppRoute.ProfitLoss(initialTab = 2)) },
+                                    onOpenOfferActions = { navController.navigate(AppRoute.ProfitLoss(initialTab = 3)) },
                                     onOpenScanner = { navController.navigate(AppRoute.BarcodeScanner()) },
                                     onOpenScanHistory = { navController.navigate(AppRoute.ScanHistory()) }
                                 )
@@ -383,6 +389,9 @@ fun FirozaTrackerApp(vm: TrackerViewModel = viewModel()) {
                                     onOpenCalculator = { navController.navigate(AppRoute.IncentiveCalculator()) },
                                     onOpenClaims = { navController.navigate(AppRoute.Claims()) },
                                     onOpenReports = { navController.navigate(AppRoute.Reports) },
+                                    onOpenProfitLoss = { navController.navigate(AppRoute.ProfitLoss(initialTab = 0)) },
+                                    onOpenLiftings = { navController.navigate(AppRoute.ProfitLoss(initialTab = 2)) },
+                                    onOpenOfferActions = { navController.navigate(AppRoute.ProfitLoss(initialTab = 3)) },
                                     onOpenPartners = { navController.navigate(AppRoute.Partners) },
                                     onOpenSettings = { navController.navigate(AppRoute.Settings) },
                                     onOpenShopProfile = { navController.navigate(AppRoute.ShopProfile) },
@@ -417,7 +426,16 @@ fun FirozaTrackerApp(vm: TrackerViewModel = viewModel()) {
                                         navController.navigate(AppRoute.AddEditInstallmentSale(initialBrandId = brandId))
                                     },
                                     onOpenPartners = { navController.navigate(AppRoute.Partners) },
-                                    onOpenSale = { saleId -> navController.navigate(AppRoute.InstallmentDetail(saleId)) }
+                                    onOpenSale = { saleId -> navController.navigate(AppRoute.InstallmentDetail(saleId)) },
+                                    onOpenBrandPnL = { brandId ->
+                                        navController.navigate(AppRoute.ProfitLoss(initialTab = 0, brandId = brandId))
+                                    },
+                                    onAddLiftingForBrand = { brandId ->
+                                        navController.navigate(AppRoute.AddEditLifting(initialBrandId = brandId))
+                                    },
+                                    onAddActionForBrand = { brandId ->
+                                        navController.navigate(AppRoute.AddEditOfferAction(initialBrandId = brandId))
+                                    }
                                 )
                             }
 
@@ -474,6 +492,7 @@ fun FirozaTrackerApp(vm: TrackerViewModel = viewModel()) {
                                     saleId = route.saleId,
                                     initialBrandId = route.initialBrandId,
                                     initialImei = route.initialImei,
+                                    initialLiftingId = route.initialLiftingId,
                                     scannedImei = scannedImei,
                                     onConsumeScannedImei = {
                                         entry.savedStateHandle.remove<String>("scanned_daily_imei")
@@ -602,6 +621,7 @@ fun FirozaTrackerApp(vm: TrackerViewModel = viewModel()) {
                                     initialBrandId = route.initialBrandId,
                                     initialPartnerId = route.initialPartnerId,
                                     initialImei = route.initialImei,
+                                    initialLiftingId = route.initialLiftingId,
                                     scannedImei = scannedImei,
                                     onConsumeScannedImei = {
                                         entry.savedStateHandle.remove<String>("scanned_emi_imei")
@@ -648,7 +668,8 @@ fun FirozaTrackerApp(vm: TrackerViewModel = viewModel()) {
                             composable<AppRoute.Reports> {
                                 ReportsScreen(
                                     state = state,
-                                    onBack = { navController.popBackStack() }
+                                    onBack = { navController.popBackStack() },
+                                    onOpenProfitLoss = { navController.navigate(AppRoute.ProfitLoss(initialTab = 0)) }
                                 )
                             }
 
@@ -670,6 +691,11 @@ fun FirozaTrackerApp(vm: TrackerViewModel = viewModel()) {
                                     },
                                     onExportCsv = {
                                         vm.exportCsv { res ->
+                                            res.onFailure { showMessage("কাজটি হয়নি: ${it.message}") }
+                                        }
+                                    },
+                                    onExportProfitLossCsv = {
+                                        vm.exportProfitLossCsv { res ->
                                             res.onFailure { showMessage("কাজটি হয়নি: ${it.message}") }
                                         }
                                     },
@@ -802,6 +828,87 @@ fun FirozaTrackerApp(vm: TrackerViewModel = viewModel()) {
                                         }
                                     },
                                     onShowMessage = ::showMessage
+                                )
+                            }
+
+                            composable<AppRoute.ProfitLoss> { entry ->
+                                val route = entry.toRoute<AppRoute.ProfitLoss>()
+                                ProfitLossScreen(
+                                    state = state,
+                                    initialTab = route.initialTab,
+                                    initialBrandFilter = route.brandId,
+                                    onBack = { navController.popBackStack() },
+                                    onEditDailySale = { saleId ->
+                                        navController.navigate(AppRoute.AddEditSale(saleId = saleId))
+                                    },
+                                    onEditInstallmentSale = { saleId ->
+                                        navController.navigate(AppRoute.AddEditInstallmentSale(saleId = saleId))
+                                    },
+                                    onAddLifting = { brandId ->
+                                        navController.navigate(AppRoute.AddEditLifting(initialBrandId = brandId))
+                                    },
+                                    onEditLifting = { liftingId ->
+                                        navController.navigate(AppRoute.AddEditLifting(liftingId = liftingId))
+                                    },
+                                    onDeleteLifting = { liftingId ->
+                                        vm.removeLiftingBatch(liftingId)
+                                    },
+                                    onAddSaleFromLifting = { liftingId, isInstallment ->
+                                        if (isInstallment) {
+                                            navController.navigate(AppRoute.AddEditInstallmentSale(initialLiftingId = liftingId))
+                                        } else {
+                                            navController.navigate(AppRoute.AddEditSale(initialLiftingId = liftingId))
+                                        }
+                                    },
+                                    onAddOfferAction = { brandId ->
+                                        navController.navigate(AppRoute.AddEditOfferAction(initialBrandId = brandId))
+                                    },
+                                    onEditOfferAction = { actionId ->
+                                        navController.navigate(AppRoute.AddEditOfferAction(actionId = actionId))
+                                    },
+                                    onDeleteOfferAction = { actionId ->
+                                        vm.removeOfferAction(actionId)
+                                    },
+                                    onUpdateOfferActionStatus = { action, newStatus ->
+                                        vm.saveOfferAction(action.copy(status = newStatus))
+                                    },
+                                    onOpenBrand = { brandId ->
+                                        navController.navigate(AppRoute.BrandDetail(brandId))
+                                    },
+                                    onExportCsv = {
+                                        vm.exportProfitLossCsv { res ->
+                                            res.onFailure { showMessage("কাজটি হয়নি: ${it.message}") }
+                                        }
+                                    },
+                                    onShowMessage = ::showMessage
+                                )
+                            }
+
+                            composable<AppRoute.AddEditLifting> { entry ->
+                                val route = entry.toRoute<AppRoute.AddEditLifting>()
+                                AddEditLiftingScreen(
+                                    state = state,
+                                    liftingId = route.liftingId,
+                                    initialBrandId = route.initialBrandId,
+                                    onBack = { navController.popBackStack() },
+                                    onSave = { batch ->
+                                        vm.saveLiftingBatch(batch)
+                                        showMessage("লিফটিং ব্যাচ সংরক্ষণ হয়েছে")
+                                    }
+                                )
+                            }
+
+                            composable<AppRoute.AddEditOfferAction> { entry ->
+                                val route = entry.toRoute<AppRoute.AddEditOfferAction>()
+                                AddEditOfferActionScreen(
+                                    state = state,
+                                    actionId = route.actionId,
+                                    initialBrandId = route.initialBrandId,
+                                    onBack = { navController.popBackStack() },
+                                    onSave = { action ->
+                                        vm.saveOfferAction(action)
+                                        showMessage("অফার অ্যাকশন সংরক্ষণ হয়েছে")
+                                    }
                                 )
                             }
                         }

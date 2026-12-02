@@ -20,8 +20,10 @@ import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Calculate
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Handshake
 import androidx.compose.material.icons.outlined.HelpOutline
+import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Payments
 import androidx.compose.material.icons.outlined.PointOfSale
 import androidx.compose.material.icons.outlined.QrCode2
@@ -29,6 +31,7 @@ import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Storefront
+import androidx.compose.material.icons.outlined.TrendingUp
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
@@ -73,6 +76,9 @@ fun MoreScreen(
     onOpenCalculator: () -> Unit,
     onOpenClaims: () -> Unit,
     onOpenReports: () -> Unit,
+    onOpenProfitLoss: () -> Unit,
+    onOpenLiftings: () -> Unit,
+    onOpenOfferActions: () -> Unit,
     onOpenPartners: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenShopProfile: () -> Unit,
@@ -97,6 +103,33 @@ fun MoreScreen(
             title = "স্ক্যান হিস্ট্রি ও বারকোড তৈরি",
             subtitle = "আগের স্ক্যান করা IMEI/কোড তালিকা, CSV এক্সপোর্ট ও নতুন Code-128 / QR কোড তৈরি",
             onClick = onOpenScanHistory
+        ),
+        MoreMenuItem(
+            tag = "more_pnl_card",
+            icon = Icons.Outlined.TrendingUp,
+            color = AppColors.Success,
+            soft = AppColors.SuccessSoft,
+            title = "প্রফিট ও লস (P&L) ট্র্যাকার",
+            subtitle = "কোন প্রোডাক্টে কত লাভ বা লস এবং মাস শেষের সম্পূর্ণ নিট মুনাফা দেখুন",
+            onClick = onOpenProfitLoss
+        ),
+        MoreMenuItem(
+            tag = "more_liftings_card",
+            icon = Icons.Outlined.Inventory2,
+            color = AppColors.PrimaryDark,
+            soft = AppColors.PrimarySoft,
+            title = "লিফটিং লাভ-লস হিসাব",
+            subtitle = "স্টক লিফটিং খরচ, রিবেট, প্রাইস ড্রপ লস ও ব্যাচ-ভিত্তিক আয়-ব্যয়",
+            onClick = onOpenLiftings
+        ),
+        MoreMenuItem(
+            tag = "more_offer_actions_card",
+            icon = Icons.Outlined.Flag,
+            color = AppColors.Info,
+            soft = AppColors.InfoSoft,
+            title = "মাস/অফার অ্যাকশন অবস্থা",
+            subtitle = "মাস বা অফার শেষে কতটুকু অ্যাসিভ হলো, কী বাকি এবং কত লাভ হলো",
+            onClick = onOpenOfferActions
         ),
         MoreMenuItem(
             tag = "more_daily_sales_card",

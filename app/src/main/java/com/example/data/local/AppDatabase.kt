@@ -16,9 +16,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         DailySaleEntity::class,
         InstallmentSaleEntity::class,
         SettlementReceiptEntity::class,
-        ScanHistoryEntity::class
+        ScanHistoryEntity::class,
+        LiftingBatchEntity::class,
+        OfferActionEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -83,6 +85,63 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE daily_sales ADD COLUMN cost_price REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE daily_sales ADD COLUMN extra_cost REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE daily_sales ADD COLUMN lifting_id TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE installment_sales ADD COLUMN cost_price REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE installment_sales ADD COLUMN extra_cost REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE installment_sales ADD COLUMN lifting_id TEXT NOT NULL DEFAULT ''")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS lifting_batches (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        brand_id TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        model_name TEXT NOT NULL DEFAULT '',
+                        supplier_name TEXT NOT NULL DEFAULT '',
+                        lifting_date TEXT NOT NULL,
+                        lifted_qty INTEGER NOT NULL DEFAULT 1,
+                        unit_buy_price REAL NOT NULL DEFAULT 0.0,
+                        total_buy_cost REAL NOT NULL DEFAULT 0.0,
+                        extra_expense REAL NOT NULL DEFAULT 0.0,
+                        instant_rebate REAL NOT NULL DEFAULT 0.0,
+                        price_drop_loss REAL NOT NULL DEFAULT 0.0,
+                        sold_qty_override INTEGER NOT NULL DEFAULT 0,
+                        direct_sales_revenue REAL NOT NULL DEFAULT 0.0,
+                        claimed_bonus REAL NOT NULL DEFAULT 0.0,
+                        action_id TEXT NOT NULL DEFAULT '',
+                        status TEXT NOT NULL DEFAULT 'active',
+                        note TEXT NOT NULL DEFAULT ''
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS offer_actions (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        brand_id TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        category TEXT NOT NULL DEFAULT 'salesSlab',
+                        period_label TEXT NOT NULL DEFAULT '',
+                        start_date TEXT NOT NULL,
+                        end_date TEXT,
+                        target_qty INTEGER NOT NULL DEFAULT 0,
+                        achieved_qty_override INTEGER NOT NULL DEFAULT 0,
+                        target_amount REAL NOT NULL DEFAULT 0.0,
+                        achieved_amount_override REAL NOT NULL DEFAULT 0.0,
+                        expected_reward_amount REAL NOT NULL DEFAULT 0.0,
+                        received_reward_amount REAL NOT NULL DEFAULT 0.0,
+                        action_cost REAL NOT NULL DEFAULT 0.0,
+                        status TEXT NOT NULL DEFAULT 'inProgress',
+                        what_happened_note TEXT NOT NULL DEFAULT ''
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
@@ -93,7 +152,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     DB_FILE_NAME
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .build()
                     .also { INSTANCE = it }
             }

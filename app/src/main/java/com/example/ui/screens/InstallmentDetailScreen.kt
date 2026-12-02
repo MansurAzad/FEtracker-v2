@@ -372,6 +372,85 @@ fun InstallmentDetailScreen(
             }
 
             item {
+                val linkedBatch = remember(sale.liftingId, state.liftingBatches) {
+                    if (sale.liftingId.isBlank()) null else state.liftingBatches.firstOrNull { it.id == sale.liftingId }
+                }
+                val effCost = if (sale.costPrice > 0.0) sale.costPrice else (linkedBatch?.effectiveUnitCost ?: 0.0)
+                val hasCost = effCost > 0.0
+                val totalCost = if (hasCost) effCost + sale.extraCost else 0.0
+                val netProfit = if (hasCost) sale.totalPrice - totalCost else 0.0
+                val realizedProfit = if (hasCost) sale.realizedCashIn - totalCost else 0.0
+                val isProfit = netProfit >= 0.0
+                FirozaCard(
+                    containerColor = when {
+                        !hasCost -> AppColors.Surface
+                        isProfit -> AppColors.SuccessSoft
+                        else -> AppColors.DangerSoft
+                    }
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "লাভ-ক্ষতি বিশ্লেষণ (P&L)",
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 14.5.sp,
+                                color = AppColors.TextPrimary
+                            )
+                            if (hasCost) {
+                                Text(
+                                    text = "${if (isProfit) "+" else "-"}${Fmt.taka(kotlin.math.abs(netProfit))}",
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 16.sp,
+                                    color = if (isProfit) AppColors.Success else AppColors.Danger
+                                )
+                            } else {
+                                TextButton(onClick = { onEditSale(sale.id) }) {
+                                    Text("কেনা দাম বসান", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                                }
+                            }
+                        }
+                        if (hasCost) {
+                            val margin = if (totalCost > 0.0) (netProfit / totalCost * 100.0) else 0.0
+                            DetailLine("ফোনের কেনা দাম", Fmt.taka(effCost))
+                            if (sale.extraCost > 0.0) {
+                                DetailLine("অতিরিক্ত খরচ / ফি", Fmt.taka(sale.extraCost))
+                            }
+                            DetailLine("মোট খরচ", Fmt.taka(totalCost))
+                            DetailLine("মার্জিন", Fmt.percent(margin))
+                            DetailLine(
+                                "এখন পর্যন্ত হাতে/ব্যাংকে (${Fmt.taka(sale.realizedCashIn)}) বনাম খরচ",
+                                "${if (realizedProfit >= 0.0) "+" else "-"}${Fmt.taka(kotlin.math.abs(realizedProfit))}",
+                                bold = true
+                            )
+                        } else {
+                            Text(
+                                text = "কেনা দাম বসানো হলে এই বিক্রির লাভ-ক্ষতি ও মার্জিন % স্বয়ংক্রিয়ভাবে দেখা যাবে।",
+                                fontSize = 12.5.sp,
+                                color = AppColors.TextSecondary
+                            )
+                        }
+                        if (linkedBatch != null) {
+                            Text(
+                                text = "লিংককৃত লিফটিং: ${linkedBatch.title}",
+                                fontSize = 12.sp,
+                                color = AppColors.PrimaryDark,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            }
+
+            item {
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = "টাকার হিসাব",

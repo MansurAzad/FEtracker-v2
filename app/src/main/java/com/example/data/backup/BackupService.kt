@@ -14,6 +14,11 @@ import com.example.data.model.DailySale
 import com.example.data.model.IncentiveRule
 import com.example.data.model.IncentiveType
 import com.example.data.model.InstallmentSale
+import com.example.data.model.LiftingBatch
+import com.example.data.model.LiftingStatus
+import com.example.data.model.OfferAction
+import com.example.data.model.OfferActionCategory
+import com.example.data.model.OfferActionStatus
 import com.example.data.model.ScanHistoryRecord
 import com.example.data.model.SettlementReceipt
 import kotlinx.coroutines.Dispatchers
@@ -76,7 +81,10 @@ data class DailySaleDto(
     val customerName: String = "",
     val customerPhone: String = "",
     val saleDate: String,
-    val note: String = ""
+    val note: String = "",
+    val costPrice: Double = 0.0,
+    val extraCost: Double = 0.0,
+    val liftingId: String = ""
 )
 
 @Serializable
@@ -107,7 +115,10 @@ data class InstallmentSaleDto(
     val partnerApplicationId: String = "",
     val expectedSettlementDate: String? = null,
     val receipts: List<SettlementReceiptDto> = emptyList(),
-    val note: String = ""
+    val note: String = "",
+    val costPrice: Double = 0.0,
+    val extraCost: Double = 0.0,
+    val liftingId: String = ""
 )
 
 @Serializable
@@ -123,6 +134,48 @@ data class ScanHistoryDto(
 )
 
 @Serializable
+data class LiftingBatchDto(
+    val id: String,
+    val brandId: String,
+    val title: String,
+    val modelName: String = "",
+    val supplierName: String = "",
+    val liftingDate: String,
+    val liftedQty: Int = 1,
+    val unitBuyPrice: Double = 0.0,
+    val totalBuyCost: Double = 0.0,
+    val extraExpense: Double = 0.0,
+    val instantRebate: Double = 0.0,
+    val priceDropLoss: Double = 0.0,
+    val soldQtyOverride: Int = 0,
+    val directSalesRevenue: Double = 0.0,
+    val claimedBonus: Double = 0.0,
+    val actionId: String = "",
+    val status: String = LiftingStatus.active.name,
+    val note: String = ""
+)
+
+@Serializable
+data class OfferActionDto(
+    val id: String,
+    val brandId: String,
+    val title: String,
+    val category: String = OfferActionCategory.salesSlab.name,
+    val periodLabel: String = "",
+    val startDate: String,
+    val endDate: String? = null,
+    val targetQty: Int = 0,
+    val achievedQtyOverride: Int = 0,
+    val targetAmount: Double = 0.0,
+    val achievedAmountOverride: Double = 0.0,
+    val expectedRewardAmount: Double = 0.0,
+    val receivedRewardAmount: Double = 0.0,
+    val actionCost: Double = 0.0,
+    val status: String = OfferActionStatus.inProgress.name,
+    val whatHappenedNote: String = ""
+)
+
+@Serializable
 data class BackupDataDto(
     val targets: List<BrandTargetDto>? = null,
     val incentives: List<IncentiveRuleDto>? = null,
@@ -130,7 +183,9 @@ data class BackupDataDto(
     val installmentSales: List<InstallmentSaleDto>? = null,
     val policyNotes: List<BrandPolicyNoteDto>? = null,
     val dailySales: List<DailySaleDto>? = null,
-    val scanHistory: List<ScanHistoryDto>? = null
+    val scanHistory: List<ScanHistoryDto>? = null,
+    val liftingBatches: List<LiftingBatchDto>? = null,
+    val offerActions: List<OfferActionDto>? = null
 )
 
 @Serializable
@@ -151,6 +206,8 @@ data class ParsedBackup(
     val policyNotes: List<BrandPolicyNote>,
     val dailySales: List<DailySale>,
     val scanHistory: List<ScanHistoryRecord>,
+    val liftingBatches: List<LiftingBatch>,
+    val offerActions: List<OfferAction>,
     val totalRecords: Int
 )
 
@@ -181,6 +238,8 @@ object BackupService {
         policyNotes: List<BrandPolicyNote>,
         dailySales: List<DailySale>,
         scanHistory: List<ScanHistoryRecord> = emptyList(),
+        liftingBatches: List<LiftingBatch> = emptyList(),
+        offerActions: List<OfferAction> = emptyList(),
         appVersion: String
     ): BackupEnvelopeDto {
         val data = BackupDataDto(
@@ -242,7 +301,10 @@ object BackupService {
                             note = r.note
                         )
                     },
-                    note = s.note
+                    note = s.note,
+                    costPrice = s.costPrice,
+                    extraCost = s.extraCost,
+                    liftingId = s.liftingId
                 )
             },
             policyNotes = policyNotes.map {
@@ -265,7 +327,10 @@ object BackupService {
                     customerName = d.customerName,
                     customerPhone = d.customerPhone,
                     saleDate = Fmt.dateIso(d.saleDateMillis),
-                    note = d.note
+                    note = d.note,
+                    costPrice = d.costPrice,
+                    extraCost = d.extraCost,
+                    liftingId = d.liftingId
                 )
             },
             scanHistory = scanHistory.map { s ->
@@ -279,6 +344,48 @@ object BackupService {
                     detailBn = s.detailBn,
                     scannedAtMillis = s.scannedAtMillis
                 )
+            },
+            liftingBatches = liftingBatches.map { l ->
+                LiftingBatchDto(
+                    id = l.id,
+                    brandId = l.brandId,
+                    title = l.title,
+                    modelName = l.modelName,
+                    supplierName = l.supplierName,
+                    liftingDate = Fmt.dateIso(l.liftingDateMillis),
+                    liftedQty = l.liftedQty,
+                    unitBuyPrice = l.unitBuyPrice,
+                    totalBuyCost = l.totalBuyCost,
+                    extraExpense = l.extraExpense,
+                    instantRebate = l.instantRebate,
+                    priceDropLoss = l.priceDropLoss,
+                    soldQtyOverride = l.soldQtyOverride,
+                    directSalesRevenue = l.directSalesRevenue,
+                    claimedBonus = l.claimedBonus,
+                    actionId = l.actionId,
+                    status = l.status.name,
+                    note = l.note
+                )
+            },
+            offerActions = offerActions.map { a ->
+                OfferActionDto(
+                    id = a.id,
+                    brandId = a.brandId,
+                    title = a.title,
+                    category = a.category.name,
+                    periodLabel = a.periodLabel,
+                    startDate = Fmt.dateIso(a.startDateMillis),
+                    endDate = a.endDateMillis?.let { Fmt.dateIso(it) },
+                    targetQty = a.targetQty,
+                    achievedQtyOverride = a.achievedQtyOverride,
+                    targetAmount = a.targetAmount,
+                    achievedAmountOverride = a.achievedAmountOverride,
+                    expectedRewardAmount = a.expectedRewardAmount,
+                    receivedRewardAmount = a.receivedRewardAmount,
+                    actionCost = a.actionCost,
+                    status = a.status.name,
+                    whatHappenedNote = a.whatHappenedNote
+                )
             }
         )
 
@@ -289,7 +396,9 @@ object BackupService {
             "installmentSales" to sales.size,
             "policyNotes" to policyNotes.size,
             "dailySales" to dailySales.size,
-            "scanHistory" to scanHistory.size
+            "scanHistory" to scanHistory.size,
+            "liftingBatches" to liftingBatches.size,
+            "offerActions" to offerActions.size
         )
 
         return BackupEnvelopeDto(
@@ -325,6 +434,8 @@ object BackupService {
         val notesDto = data.policyNotes.orEmpty()
         val dailyDto = data.dailySales.orEmpty()
         val scanDto = data.scanHistory.orEmpty()
+        val liftingDto = data.liftingBatches.orEmpty()
+        val actionDto = data.offerActions.orEmpty()
 
         val targets = targetsDto.map {
             BrandTarget(
@@ -386,7 +497,10 @@ object BackupService {
                         note = r.note
                     )
                 },
-                note = s.note
+                note = s.note,
+                costPrice = s.costPrice,
+                extraCost = s.extraCost,
+                liftingId = s.liftingId
             )
         }
         val policyNotes = notesDto.map {
@@ -409,7 +523,10 @@ object BackupService {
                 customerName = d.customerName,
                 customerPhone = d.customerPhone,
                 saleDateMillis = Fmt.parseIsoToMillis(d.saleDate),
-                note = d.note
+                note = d.note,
+                costPrice = d.costPrice,
+                extraCost = d.extraCost,
+                liftingId = d.liftingId
             )
         }
 
@@ -426,7 +543,54 @@ object BackupService {
             )
         }
 
-        val total = targets.size + incentives.size + claims.size + sales.size + policyNotes.size + dailySales.size + scanHistory.size
+        val liftingBatches = liftingDto.map { l ->
+            LiftingBatch(
+                id = l.id,
+                brandId = l.brandId,
+                title = l.title,
+                modelName = l.modelName,
+                supplierName = l.supplierName,
+                liftingDateMillis = Fmt.parseIsoToMillis(l.liftingDate),
+                liftedQty = l.liftedQty.coerceAtLeast(1),
+                unitBuyPrice = l.unitBuyPrice,
+                totalBuyCost = l.totalBuyCost,
+                extraExpense = l.extraExpense,
+                instantRebate = l.instantRebate,
+                priceDropLoss = l.priceDropLoss,
+                soldQtyOverride = l.soldQtyOverride,
+                directSalesRevenue = l.directSalesRevenue,
+                claimedBonus = l.claimedBonus,
+                actionId = l.actionId,
+                status = LiftingStatus.entries.firstOrNull { st -> st.name == l.status } ?: LiftingStatus.active,
+                note = l.note
+            )
+        }
+
+        val offerActions = actionDto.map { a ->
+            OfferAction(
+                id = a.id,
+                brandId = a.brandId,
+                title = a.title,
+                category = OfferActionCategory.entries.firstOrNull { c -> c.name == a.category }
+                    ?: OfferActionCategory.salesSlab,
+                periodLabel = a.periodLabel,
+                startDateMillis = Fmt.parseIsoToMillis(a.startDate),
+                endDateMillis = a.endDate?.let { Fmt.parseIsoToMillis(it) },
+                targetQty = a.targetQty,
+                achievedQtyOverride = a.achievedQtyOverride,
+                targetAmount = a.targetAmount,
+                achievedAmountOverride = a.achievedAmountOverride,
+                expectedRewardAmount = a.expectedRewardAmount,
+                receivedRewardAmount = a.receivedRewardAmount,
+                actionCost = a.actionCost,
+                status = OfferActionStatus.entries.firstOrNull { st -> st.name == a.status }
+                    ?: OfferActionStatus.inProgress,
+                whatHappenedNote = a.whatHappenedNote
+            )
+        }
+
+        val total = targets.size + incentives.size + claims.size + sales.size +
+            policyNotes.size + dailySales.size + scanHistory.size + liftingBatches.size + offerActions.size
         ParsedBackup(
             targets = targets,
             incentives = incentives,
@@ -435,6 +599,8 @@ object BackupService {
             policyNotes = policyNotes,
             dailySales = dailySales,
             scanHistory = scanHistory,
+            liftingBatches = liftingBatches,
+            offerActions = offerActions,
             totalRecords = total
         )
     }
@@ -448,6 +614,8 @@ object BackupService {
         policyNotes: List<BrandPolicyNote>,
         dailySales: List<DailySale>,
         scanHistory: List<ScanHistoryRecord> = emptyList(),
+        liftingBatches: List<LiftingBatch> = emptyList(),
+        offerActions: List<OfferAction> = emptyList(),
         appVersion: String
     ): File = withContext(Dispatchers.IO) {
         val envelope = buildBackupEnvelope(
@@ -458,6 +626,8 @@ object BackupService {
             policyNotes = policyNotes,
             dailySales = dailySales,
             scanHistory = scanHistory,
+            liftingBatches = liftingBatches,
+            offerActions = offerActions,
             appVersion = appVersion
         )
         val content = jsonCodec.encodeToString(envelope)

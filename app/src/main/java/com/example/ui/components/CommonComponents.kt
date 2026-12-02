@@ -326,6 +326,28 @@ fun InstallmentCard(
                 fontSize = 12.sp,
                 color = AppColors.TextSecondary
             )
+            if (sale.hasCostData) {
+                Spacer(modifier = Modifier.height(6.dp))
+                val isProfit = sale.netProfit >= 0.0
+                val pnlColor = if (isProfit) AppColors.Success else AppColors.Danger
+                val pnlSoft = if (isProfit) AppColors.SuccessSoft else AppColors.DangerSoft
+                Surface(
+                    shape = RoundedCornerShape(99.dp),
+                    color = pnlSoft
+                ) {
+                    Text(
+                        text = if (isProfit) {
+                            "লাভ +${Fmt.taka(sale.netProfit)} (${Fmt.percent(sale.profitMarginPercent)})"
+                        } else {
+                            "লস -${Fmt.taka(kotlin.math.abs(sale.netProfit))}"
+                        },
+                        color = pnlColor,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
         }
     }
 }
@@ -390,6 +412,28 @@ fun DailySaleCard(
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                     )
+                }
+                if (sale.hasCostData) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    val isProfit = sale.netProfit >= 0.0
+                    val pnlColor = if (isProfit) AppColors.Success else AppColors.Danger
+                    val pnlSoft = if (isProfit) AppColors.SuccessSoft else AppColors.DangerSoft
+                    Surface(
+                        shape = RoundedCornerShape(99.dp),
+                        color = pnlSoft
+                    ) {
+                        Text(
+                            text = if (isProfit) {
+                                "লাভ +${Fmt.taka(sale.netProfit)}"
+                            } else {
+                                "লস -${Fmt.taka(kotlin.math.abs(sale.netProfit))}"
+                            },
+                            color = pnlColor,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
                 }
             }
         }

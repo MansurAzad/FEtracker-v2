@@ -31,7 +31,8 @@ sealed interface AppRoute {
     data class AddEditSale(
         val saleId: String? = null,
         val initialBrandId: String? = null,
-        val initialImei: String? = null
+        val initialImei: String? = null,
+        val initialLiftingId: String? = null
     ) : AppRoute
 
     @Serializable
@@ -67,7 +68,8 @@ sealed interface AppRoute {
         val saleId: String? = null,
         val initialBrandId: String? = null,
         val initialPartnerId: String? = null,
-        val initialImei: String? = null
+        val initialImei: String? = null,
+        val initialLiftingId: String? = null
     ) : AppRoute
 
     @Serializable
@@ -99,4 +101,22 @@ sealed interface AppRoute {
 
     @Serializable
     data class ScanHistory(val initialTab: Int = 0) : AppRoute
+
+    @Serializable
+    data class ProfitLoss(
+        val initialTab: Int = 0,
+        val brandId: String? = null
+    ) : AppRoute
+
+    @Serializable
+    data class AddEditLifting(
+        val liftingId: String? = null,
+        val initialBrandId: String? = null
+    ) : AppRoute
+
+    @Serializable
+    data class AddEditOfferAction(
+        val actionId: String? = null,
+        val initialBrandId: String? = null
+    ) : AppRoute
 }

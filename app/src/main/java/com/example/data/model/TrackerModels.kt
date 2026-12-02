@@ -140,10 +140,31 @@ data class InstallmentSale(
     val partnerApplicationId: String = "",
     val expectedSettlementDateMillis: Long? = null,
     val receipts: List<SettlementReceipt> = emptyList(),
-    val note: String = ""
+    val note: String = "",
+    val costPrice: Double = 0.0,
+    val extraCost: Double = 0.0,
+    val liftingId: String = ""
 ) {
     val totalPrice: Double
         get() = if (emiPrice > 0.0) emiPrice else cashPrice
+
+    val hasCostData: Boolean
+        get() = costPrice > 0.0
+
+    val totalCost: Double
+        get() = (costPrice + extraCost).coerceAtLeast(0.0)
+
+    val netProfit: Double
+        get() = if (hasCostData) totalPrice - totalCost else 0.0
+
+    val profitMarginPercent: Double
+        get() = if (hasCostData && totalCost > 0.0) (netProfit / totalCost * 100.0) else 0.0
+
+    val realizedCashIn: Double
+        get() = downPayment + partnerReceived
+
+    val realizedProfit: Double
+        get() = if (hasCostData) realizedCashIn - totalCost else 0.0
 
     val partnerDue: Double
         get() = (totalPrice - downPayment).coerceAtLeast(0.0)
@@ -206,7 +227,123 @@ data class DailySale(
     val customerName: String = "",
     val customerPhone: String = "",
     val saleDateMillis: Long = System.currentTimeMillis(),
+    val note: String = "",
+    val costPrice: Double = 0.0,
+    val extraCost: Double = 0.0,
+    val liftingId: String = ""
+) {
+    val hasCostData: Boolean
+        get() = costPrice > 0.0
+
+    val totalCost: Double
+        get() = ((costPrice * quantity.coerceAtLeast(1)) + extraCost).coerceAtLeast(0.0)
+
+    val netProfit: Double
+        get() = if (hasCostData) totalAmount - totalCost else 0.0
+
+    val profitMarginPercent: Double
+        get() = if (hasCostData && totalCost > 0.0) (netProfit / totalCost * 100.0) else 0.0
+}
+
+@Serializable
+enum class LiftingStatus {
+    active,
+    completed,
+    closedLoss;
+
+    val labelBn: String
+        get() = when (this) {
+            active -> "চলমান"
+            completed -> "বিক্রি সম্পন্ন"
+            closedLoss -> "লসে ক্লোজড"
+        }
+}
+
+data class LiftingBatch(
+    val id: String,
+    val brandId: String,
+    val title: String,
+    val modelName: String = "",
+    val supplierName: String = "",
+    val liftingDateMillis: Long = System.currentTimeMillis(),
+    val liftedQty: Int = 1,
+    val unitBuyPrice: Double = 0.0,
+    val totalBuyCost: Double = 0.0,
+    val extraExpense: Double = 0.0,
+    val instantRebate: Double = 0.0,
+    val priceDropLoss: Double = 0.0,
+    val soldQtyOverride: Int = 0,
+    val directSalesRevenue: Double = 0.0,
+    val claimedBonus: Double = 0.0,
+    val actionId: String = "",
+    val status: LiftingStatus = LiftingStatus.active,
     val note: String = ""
+) {
+    val effectiveBuyTotal: Double
+        get() = if (totalBuyCost > 0.0) totalBuyCost else (liftedQty.coerceAtLeast(1) * unitBuyPrice)
+
+    val effectiveUnitCost: Double
+        get() = when {
+            unitBuyPrice > 0.0 -> unitBuyPrice
+            liftedQty > 0 && effectiveBuyTotal > 0.0 -> effectiveBuyTotal / liftedQty.toDouble()
+            else -> 0.0
+        }
+
+    val netInvestment: Double
+        get() = (effectiveBuyTotal + extraExpense + priceDropLoss - instantRebate).coerceAtLeast(0.0)
+}
+
+@Serializable
+enum class OfferActionCategory {
+    liftingTarget,
+    salesSlab,
+    activationOffer,
+    campaignPromo,
+    priceSupport;
+
+    val labelBn: String
+        get() = when (this) {
+            liftingTarget -> "লিফটিং টার্গেট"
+            salesSlab -> "সেলস স্ল্যাব"
+            activationOffer -> "অ্যাক্টিভেশন অফার"
+            campaignPromo -> "ক্যাম্পেইন / প্রোমো"
+            priceSupport -> "প্রাইস সাপোর্ট"
+        }
+}
+
+@Serializable
+enum class OfferActionStatus {
+    inProgress,
+    achieved,
+    missed,
+    settled;
+
+    val labelBn: String
+        get() = when (this) {
+            inProgress -> "চলমান"
+            achieved -> "অর্জিত (Achieved)"
+            missed -> "মিসড / অসম্পূর্ণ"
+            settled -> "বোনাস প্রাপ্ত"
+        }
+}
+
+data class OfferAction(
+    val id: String,
+    val brandId: String,
+    val title: String,
+    val category: OfferActionCategory = OfferActionCategory.salesSlab,
+    val periodLabel: String = "",
+    val startDateMillis: Long = System.currentTimeMillis(),
+    val endDateMillis: Long? = null,
+    val targetQty: Int = 0,
+    val achievedQtyOverride: Int = 0,
+    val targetAmount: Double = 0.0,
+    val achievedAmountOverride: Double = 0.0,
+    val expectedRewardAmount: Double = 0.0,
+    val receivedRewardAmount: Double = 0.0,
+    val actionCost: Double = 0.0,
+    val status: OfferActionStatus = OfferActionStatus.inProgress,
+    val whatHappenedNote: String = ""
 )
 
 data class ScanHistoryRecord(
