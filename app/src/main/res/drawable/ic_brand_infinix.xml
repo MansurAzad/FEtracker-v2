@@ -1,0 +1,17 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="64dp"
+    android:height="64dp"
+    android:viewportWidth="64"
+    android:viewportHeight="64">
+    <path
+        android:fillColor="#18222B"
+        android:pathData="M16,2 L48,2 A14,14 0 0 1 62,16 L62,48 A14,14 0 0 1 48,62 L16,62 A14,14 0 0 1 2,48 L2,16 A14,14 0 0 1 16,2 Z" />
+    <!-- Infinix iconic green mirrored prism X emblem -->
+    <path
+        android:fillColor="#6CBE45"
+        android:pathData="M14,15 L23.5,15 L32,25.5 L40.5,15 L50,15 L36.2,32 L50,49 L40.5,49 L32,38.5 L23.5,49 L14,49 L27.8,32 Z" />
+    <!-- Inner crisp highlight cut -->
+    <path
+        android:fillColor="#A3E635"
+        android:pathData="M29.2,32 L32,28.5 L34.8,32 L32,35.5 Z" />
+</vector>

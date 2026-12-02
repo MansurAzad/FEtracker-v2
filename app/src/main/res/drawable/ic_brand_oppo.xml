@@ -1,0 +1,46 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="64dp"
+    android:height="64dp"
+    android:viewportWidth="64"
+    android:viewportHeight="64">
+    <path
+        android:fillColor="#0A7A42"
+        android:pathData="M16,2 L48,2 A14,14 0 0 1 62,16 L62,48 A14,14 0 0 1 48,62 L16,62 A14,14 0 0 1 2,48 L2,16 A14,14 0 0 1 16,2 Z" />
+    <!-- oppo geometric rounded lowercase mark -->
+    <!-- o -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.9"
+        android:pathData="M7.5,31 A4.8,4.8 0 1,0 17.1,31 A4.8,4.8 0 1,0 7.5,31 Z" />
+    <!-- p -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.9"
+        android:strokeLineCap="round"
+        android:pathData="M20.5,26.2 L20.5,42.5" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.9"
+        android:pathData="M20.5,31 A4.8,4.8 0 1,0 30.1,31 A4.8,4.8 0 1,0 20.5,31 Z" />
+    <!-- p -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.9"
+        android:strokeLineCap="round"
+        android:pathData="M33.8,26.2 L33.8,42.5" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.9"
+        android:pathData="M33.8,31 A4.8,4.8 0 1,0 43.4,31 A4.8,4.8 0 1,0 33.8,31 Z" />
+    <!-- o -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.9"
+        android:pathData="M46.9,31 A4.8,4.8 0 1,0 56.5,31 A4.8,4.8 0 1,0 46.9,31 Z" />
+</vector>

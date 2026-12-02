@@ -1,0 +1,268 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Backup
+import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.Calculate
+import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.Handshake
+import androidx.compose.material.icons.outlined.HelpOutline
+import androidx.compose.material.icons.outlined.Payments
+import androidx.compose.material.icons.outlined.PointOfSale
+import androidx.compose.material.icons.outlined.QrCode2
+import androidx.compose.material.icons.outlined.QrCodeScanner
+import androidx.compose.material.icons.outlined.ReceiptLong
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Storefront
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.R
+import com.example.data.model.ShopProfile
+import com.example.ui.components.FirozaCard
+import com.example.ui.theme.AppColors
+
+private data class MoreMenuItem(
+    val tag: String,
+    val icon: ImageVector,
+    val color: Color,
+    val soft: Color,
+    val title: String,
+    val subtitle: String,
+    val onClick: () -> Unit
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MoreScreen(
+    shopProfile: ShopProfile,
+    onOpenScanner: () -> Unit,
+    onOpenScanHistory: () -> Unit,
+    onOpenDailySales: () -> Unit,
+    onOpenSearch: () -> Unit,
+    onOpenIncentives: () -> Unit,
+    onOpenCalculator: () -> Unit,
+    onOpenClaims: () -> Unit,
+    onOpenReports: () -> Unit,
+    onOpenPartners: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenShopProfile: () -> Unit,
+    onOpenHelpGuide: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val items = listOf(
+        MoreMenuItem(
+            tag = "more_scanner_card",
+            icon = Icons.Outlined.QrCodeScanner,
+            color = AppColors.PrimaryDark,
+            soft = AppColors.PrimarySoft,
+            title = "৩৬০° বারকোড ও IMEI স্ক্যানার",
+            subtitle = "ছোট, ঝাপসা বা উল্টানো বারকোড ও IMEI তাৎক্ষণিক স্ক্যান, Luhn যাচাই ও সতর্কতা টোন",
+            onClick = onOpenScanner
+        ),
+        MoreMenuItem(
+            tag = "more_scan_history_card",
+            icon = Icons.Outlined.QrCode2,
+            color = AppColors.Success,
+            soft = AppColors.SuccessSoft,
+            title = "স্ক্যান হিস্ট্রি ও বারকোড তৈরি",
+            subtitle = "আগের স্ক্যান করা IMEI/কোড তালিকা, CSV এক্সপোর্ট ও নতুন Code-128 / QR কোড তৈরি",
+            onClick = onOpenScanHistory
+        ),
+        MoreMenuItem(
+            tag = "more_daily_sales_card",
+            icon = Icons.Outlined.PointOfSale,
+            color = AppColors.Primary,
+            soft = AppColors.PrimarySoft,
+            title = "দৈনিক বিক্রি খাতা",
+            subtitle = "নগদ, বিকাশ, নগদ ও কার্ডের প্রতিদিনকার মোবাইল বিক্রি লিখুন ও CSV নিন",
+            onClick = onOpenDailySales
+        ),
+        MoreMenuItem(
+            tag = "more_global_search_card",
+            icon = Icons.Outlined.Search,
+            color = AppColors.Info,
+            soft = AppColors.InfoSoft,
+            title = "খোঁজ ও IMEI যাচাই",
+            subtitle = "ব্র্যান্ড, মডেল, IMEI, ক্রেতা বা ফোন নম্বর দিয়ে এক জায়গা থেকে খুঁজুন",
+            onClick = onOpenSearch
+        ),
+        MoreMenuItem(
+            tag = "more_incentives_card",
+            icon = Icons.Outlined.Payments,
+            color = AppColors.Primary,
+            soft = AppColors.PrimarySoft,
+            title = "ইনসেনটিভ",
+            subtitle = "রিটেইলার, ব্র্যান্ড শপ ও ডিলার হাউসের ইনসেনটিভ নিয়ম",
+            onClick = onOpenIncentives
+        ),
+        MoreMenuItem(
+            tag = "more_calculator_card",
+            icon = Icons.Outlined.Calculate,
+            color = AppColors.Success,
+            soft = AppColors.SuccessSoft,
+            title = "ইনসেনটিভ ক্যালকুলেটর",
+            subtitle = "বিক্রিত পিস ও স্ল্যাব বোনাস হিসাব করে এক ট্যাপে ক্লেইম বানান",
+            onClick = onOpenCalculator
+        ),
+        MoreMenuItem(
+            tag = "more_claims_card",
+            icon = Icons.Outlined.ReceiptLong,
+            color = AppColors.Warning,
+            soft = AppColors.WarningSoft,
+            title = "ক্লেইম",
+            subtitle = "ইনসেনটিভ ক্লেইমের অবস্থা — অপেক্ষমাণ / অনুমোদিত / পরিশোধিত",
+            onClick = onOpenClaims
+        ),
+        MoreMenuItem(
+            tag = "more_reports_card",
+            icon = Icons.Outlined.BarChart,
+            color = AppColors.Info,
+            soft = AppColors.InfoSoft,
+            title = "রিপোর্ট",
+            subtitle = "টার্গেট বনাম অর্জনের চার্ট, দৈনিক বিক্রি ও পার্টনার সেটেলমেন্ট রিপোর্ট",
+            onClick = onOpenReports
+        ),
+        MoreMenuItem(
+            tag = "more_partners_card",
+            icon = Icons.Outlined.Handshake,
+            color = AppColors.Success,
+            soft = AppColors.SuccessSoft,
+            title = "ফাইন্যান্স পার্টনার",
+            subtitle = "কোন ব্র্যান্ডের জন্য কোন পার্টনার, শর্ত ও সতর্কতা",
+            onClick = onOpenPartners
+        ),
+        MoreMenuItem(
+            tag = "more_shop_profile_card",
+            icon = Icons.Outlined.Storefront,
+            color = AppColors.PrimaryDark,
+            soft = AppColors.PrimarySoft,
+            title = "দোকানের প্রোফাইল ও মাস",
+            subtitle = "${shopProfile.shopName} • ${shopProfile.activeMonth}",
+            onClick = onOpenShopProfile
+        ),
+        MoreMenuItem(
+            tag = "more_settings_card",
+            icon = Icons.Outlined.Backup,
+            color = AppColors.PrimaryDark,
+            soft = AppColors.PrimarySoft,
+            title = "ডেটা ও ব্যাকআপ",
+            subtitle = "একটিমাত্র ডাটাবেজ — এক ট্যাপে ব্যাকআপ, ডাউনলোড ও রিস্টোর",
+            onClick = onOpenSettings
+        ),
+        MoreMenuItem(
+            tag = "more_help_guide_card",
+            icon = Icons.Outlined.HelpOutline,
+            color = AppColors.Info,
+            soft = AppColors.InfoSoft,
+            title = "ব্যবহার নির্দেশিকা",
+            subtitle = "বিক্রি খাতা, টার্গেট, ইনসেনটিভ, ক্লেইম, EMI হিসাব ও ব্যাকআপ নির্দেশিকা",
+            onClick = onOpenHelpGuide
+        )
+    )
+
+    Scaffold(
+        modifier = modifier,
+        containerColor = AppColors.Background,
+        topBar = {
+            TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = AppColors.Background),
+                title = {
+                    Text(
+                        text = "আরও",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 19.sp,
+                        color = AppColors.TextPrimary
+                    )
+                }
+            )
+        }
+    ) { innerPadding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            items(items, key = { it.tag }) { item ->
+                FirozaCard(
+                    onClick = item.onClick,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag(item.tag)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(52.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(item.soft),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = item.icon,
+                                contentDescription = null,
+                                tint = item.color,
+                                modifier = Modifier.size(28.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = item.title,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 16.sp,
+                                color = AppColors.TextPrimary
+                            )
+                            Text(
+                                text = item.subtitle,
+                                fontSize = 13.5.sp,
+                                color = AppColors.TextSecondary
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Outlined.ChevronRight,
+                            contentDescription = stringResource(R.string.cd_chevron_right),
+                            tint = AppColors.TextSecondary
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,45 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="64dp"
+    android:height="64dp"
+    android:viewportWidth="64"
+    android:viewportHeight="64">
+    <path
+        android:fillColor="#00A8E0"
+        android:pathData="M16,2 L48,2 A14,14 0 0 1 62,16 L62,48 A14,14 0 0 1 48,62 L16,62 A14,14 0 0 1 2,48 L2,16 A14,14 0 0 1 16,2 Z" />
+    <!-- HONOR clean geometric uppercase mark -->
+    <!-- H -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:pathData="M8,25.5 L8,38.5 M14.2,25.5 L14.2,38.5 M8,32 L14.2,32" />
+    <!-- O -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.4"
+        android:pathData="M17.8,32 A4,6.4 0 1,0 25.8,32 A4,6.4 0 1,0 17.8,32 Z" />
+    <!-- N -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M29.2,38.5 L29.2,25.5 L35.6,38.5 L35.6,25.5" />
+    <!-- O -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.4"
+        android:pathData="M39,32 A4,6.4 0 1,0 47,32 A4,6.4 0 1,0 39,32 Z" />
+    <!-- R -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M50.5,38.5 L50.5,25.5 L54.5,25.5 C57.2,25.5 57.2,31.8 54.5,31.8 L50.5,31.8 M53.8,31.8 L56.8,38.5" />
+</vector>

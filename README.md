@@ -1,11 +1,25 @@
-<div align="center">
+# Firoza Incentive Tracker (Android)
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+Firoza Enterprise-এর জন্য তৈরি আধুনিক নেটিভ Android অ্যাপ (Kotlin + Jetpack Compose + Material 3) — ইনসেনটিভ ও টার্গেট ট্র্যাকার, সঙ্গে কিস্তি (EMI) বিক্রি ও ফাইন্যান্স পার্টনার সেটেলমেন্ট ট্র্যাকার।
 
-  <h1>Built with AI Studio</h2>
+## ব্র্যান্ডসমূহ (৮টি)
+Vivo, Oppo, Honor, Tecno, Itel, Infinix, Samsung, Xiaomi (Mi)
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+## ফিচার
+- **ড্যাশবোর্ড:** মোট টার্গেট, অর্জন, মোট ইনসেনটিভ, পেন্ডিং ক্লেইম — সঙ্গে কিস্তি বিক্রির সারসংক্ষেপ (ডাউন পেমেন্ট পাওয়া, পার্টনার ব্যাংকে দিয়েছে, এখনো বাকি, মেয়াদোত্তীর্ণ) এক নজরে
+- **ব্র্যান্ড তালিকা ও ডিটেইল:** ৮টি ব্র্যান্ডের আলাদা কার্ড, কালার ও প্রগ্রেস, ইনসেনটিভ নিয়ম, পলিসি নোট, EMI পার্টনার ও কিস্তি বিক্রি
+- **টার্গেট ট্র্যাকার:** মাসিক টার্গেট ও অর্জন এডিট, প্রগ্রেস বার
+- **ইনসেনটিভ ও ক্লেইম:** Retailer, Brand Shop, Dealer House অনুযায়ী ইনসেনটিভ নিয়ম যোগ ও ক্লেইম তালিকা
+- **কিস্তি (EMI) ট্র্যাকার ও পার্টনার সেটেলমেন্ট:** কিস্তি বিক্রি রেকর্ড, ডাউন পেমেন্ট ও পার্টনারের কাছ থেকে ব্যাংক জমার আংশিক/সম্পূর্ণ রিসিট, মেয়াদোত্তীর্ণ সতর্কতা, কোম্পানি অনুযায়ী হিসাব, পার্টনার নির্দেশিকা ও সতর্কতা, এবং CSV এক্সপোর্ট/কপি
+- **রিপোর্ট সামারি:** ব্র্যান্ড অনুযায়ী টার্গেট বনাম অর্জনের চার্ট ও পার্টনার/ব্র্যান্ড সেটেলমেন্ট রিপোর্ট
+- **একটিমাত্র Room ডাটাবেজ (`firoza_tracker.db`):** সব ডেটা স্থায়ীভাবে স্থানীয় SQLite ডাটাবেজে সেভ থাকে
+- **ব্যাকআপ ও রিস্টোর:** JSON ব্যাকআপ ফাইল তৈরি ও শেয়ার, ডাটাবেজ (.db) কপি এক্সপোর্ট, কিস্তি CSV এক্সপোর্ট/কপি, এবং Android ডকুমেন্ট পিকার দিয়ে JSON ব্যাকআপ থেকে রিস্টোর
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+## প্রযুক্তি ও বিল্ড
+- **ভাষা ও UI:** Kotlin, Jetpack Compose, Material Design 3, Navigation Compose
+- **ডাটাবেজ ও ডেটা:** Room (`firoza_tracker.db`) + KSP, DataStore Preferences, Kotlinx Serialization
+- **ফন্ট:** স্থানীয়ভাবে সংযুক্ত Hind Siliguri (`res/font/hind_siliguri.ttf`)
 
-</div>
+```bash
+gradle assembleDebug
+```

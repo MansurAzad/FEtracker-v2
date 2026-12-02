@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Firoza Tracker</string>
+    <string name="brand_title">Firoza Enterprise</string>
+    <string name="brand_subtitle">ইনসেনটিভ ও টার্গেট ট্র্যাকার</string>
+    <string name="loading_data">ডেটা লোড হচ্ছে…</string>
+    <string name="nav_dashboard">ড্যাশবোর্ড</string>
+    <string name="nav_brands">ব্র্যান্ড</string>
+    <string name="nav_targets">টার্গেট</string>
+    <string name="nav_installments">কিস্তি</string>
+    <string name="nav_more">আরও</string>
+    <string name="cd_backup">ডেটা ও ব্যাকআপ</string>
+    <string name="cd_partners">ফাইন্যান্স পার্টনার</string>
+    <string name="cd_export_csv">CSV এক্সপোর্ট</string>
+    <string name="cd_back">ফিরে যান</string>
+    <string name="cd_delete">মুছে ফেলুন</string>
+    <string name="cd_clear_date">তারিখ মুছুন</string>
+    <string name="cd_pick_date">তারিখ বাছুন</string>
+    <string name="cd_chevron_right">বিস্তারিত</string>
+    <string name="cd_scan_barcode">বারকোড বা IMEI স্ক্যান করুন</string>
+    <string name="cd_torch">ফ্ল্যাশলাইট চালু বা বন্ধ করুন</string>
+    <string name="cd_pick_image">গ্যালারি থেকে ছবি বেছে নিন</string>
+</resources>

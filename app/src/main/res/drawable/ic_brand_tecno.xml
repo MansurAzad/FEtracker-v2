@@ -1,0 +1,46 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="64dp"
+    android:height="64dp"
+    android:viewportWidth="64"
+    android:viewportHeight="64">
+    <path
+        android:fillColor="#1B4F9C"
+        android:pathData="M16,2 L48,2 A14,14 0 0 1 62,16 L62,48 A14,14 0 0 1 48,62 L16,62 A14,14 0 0 1 2,48 L2,16 A14,14 0 0 1 16,2 Z" />
+    <!-- TECNO futuristic bold wordmark -->
+    <!-- T -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:pathData="M7,26 L15,26 M11,26 L11,38.5" />
+    <!-- E -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M24,26 L18,26 L18,38.5 L24,38.5 M18,32.2 L23,32.2" />
+    <!-- C -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:pathData="M34.2,27.5 C32.8,25.5 27.6,26 27.6,32.2 C27.6,38.5 32.8,39 34.2,37" />
+    <!-- N -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M37.8,38.5 L37.8,26 L44.4,38.5 L44.4,26" />
+    <!-- O -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.4"
+        android:pathData="M48.2,32.2 A4.2,6.2 0 1,0 56.6,32.2 A4.2,6.2 0 1,0 48.2,32.2 Z" />
+</vector>
