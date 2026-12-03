@@ -1,9 +1,24 @@
 package com.example.core.scanner
 
 import com.example.core.constants.brandById
+import com.example.core.utils.Fmt
 import com.example.data.model.DailySale
+import com.example.data.model.ImeiConflictFinder
 import com.example.data.model.InstallmentSale
+import com.example.data.model.StockItem
+import com.example.data.model.StockStatus
 import com.google.mlkit.vision.barcode.common.Barcode
+
+enum class ScannerContext(val id: String, val labelBn: String) {
+    GENERAL("GENERAL", "সাধারণ যাচাই"),
+    FOR_STOCK("FOR_STOCK", "স্টক যোগ"),
+    FOR_SALE("FOR_SALE", "বিক্রি / কার্ট");
+
+    companion object {
+        fun fromId(id: String?): ScannerContext =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: GENERAL
+    }
+}
 
 enum class ScanSignalStatus(val labelBn: String) {
     VALID("সঠিক ও যাচাইকৃত"),
@@ -51,6 +66,8 @@ data class BarcodeValidationResult(
     val detailBn: String,
     val checkDigitInfo: String? = null,
     val duplicateMatch: DuplicateSaleMatch? = null,
+    val matchedInStockItem: StockItem? = null,
+    val alreadyInQueue: Boolean = false,
     val scannedAtMillis: Long = System.currentTimeMillis()
 )
 
@@ -187,7 +204,10 @@ object BarcodeValidator {
         mode: ScannerMode = ScannerMode.ALL_360,
         dailySales: List<DailySale> = emptyList(),
         installmentSales: List<InstallmentSale> = emptyList(),
-        explicitFormatName: String? = null
+        explicitFormatName: String? = null,
+        stockItems: List<StockItem> = emptyList(),
+        queuedCodes: Set<String> = emptySet(),
+        scannerContext: ScannerContext = ScannerContext.GENERAL
     ): BarcodeValidationResult {
         val trimmed = rawValue.trim()
         val formatName = explicitFormatName ?: formatDisplayName(formatId)
@@ -236,8 +256,13 @@ object BarcodeValidator {
             else -> trimmed
         }
 
-        // Check duplicate in existing shop records
+        // Check duplicate in existing shop records & queue
         val duplicateMatch = findDuplicateSale(normalized, dailySales, installmentSales)
+        val stockMatchAny = if (normalized.length >= 5) {
+            stockItems.firstOrNull { it.imei.trim().equals(normalized, ignoreCase = true) }
+        } else null
+        val matchedInStock = stockMatchAny?.takeIf { it.status == StockStatus.inStock }
+        val isQueuedAlready = queuedCodes.any { it.trim().equals(normalized, ignoreCase = true) }
 
         // Enforce active scanner mode filter
         when (mode) {
@@ -352,6 +377,46 @@ object BarcodeValidator {
                 )
             }
 
+            if (isQueuedAlready) {
+                return BarcodeValidationResult(
+                    rawValue = rawValue,
+                    normalizedValue = extractedImei,
+                    formatId = formatId,
+                    formatName = formatName,
+                    semanticType = BarcodeSemanticType.IMEI,
+                    signal = ScanSignalStatus.WARNING,
+                    headlineBn = "তালিকায় আগেই যুক্ত আছে!",
+                    detailBn = "IMEI $extractedImei ইতিমধ্যেই বর্তমান ব্যাচে যোগ করা হয়েছে — পরবর্তী হ্যান্ডসেট স্ক্যান করুন।",
+                    checkDigitInfo = "Luhn ✓ • ব্যাচ ডুপ্লিকেট",
+                    duplicateMatch = duplicateMatch,
+                    matchedInStockItem = matchedInStock,
+                    alreadyInQueue = true
+                )
+            }
+
+            if (scannerContext == ScannerContext.FOR_STOCK) {
+                val stockConflict = ImeiConflictFinder.findForStock(
+                    imei = extractedImei,
+                    stockItems = stockItems,
+                    dailySales = dailySales,
+                    installmentSales = installmentSales
+                )
+                if (stockConflict != null) {
+                    return BarcodeValidationResult(
+                        rawValue = rawValue,
+                        normalizedValue = extractedImei,
+                        formatId = formatId,
+                        formatName = formatName,
+                        semanticType = BarcodeSemanticType.IMEI,
+                        signal = ScanSignalStatus.WARNING,
+                        headlineBn = "সতর্কতা: স্টক/বিক্রিতে আগেই আছে!",
+                        detailBn = stockConflict.summary,
+                        checkDigitInfo = "Luhn ✓ • ${stockConflict.sourceLabel}",
+                        duplicateMatch = duplicateMatch
+                    )
+                }
+            }
+
             if (duplicateMatch != null) {
                 return BarcodeValidationResult(
                     rawValue = rawValue,
@@ -367,6 +432,37 @@ object BarcodeValidator {
                 )
             }
 
+            if (stockMatchAny != null && stockMatchAny.status == StockStatus.sold) {
+                return BarcodeValidationResult(
+                    rawValue = rawValue,
+                    normalizedValue = extractedImei,
+                    formatId = formatId,
+                    formatName = formatName,
+                    semanticType = BarcodeSemanticType.IMEI,
+                    signal = ScanSignalStatus.WARNING,
+                    headlineBn = "সতর্কতা: স্টকে 'বিক্রি হয়েছে' অবস্থায় আছে!",
+                    detailBn = "${brandById(stockMatchAny.brandId).name} ${stockMatchAny.model} আগেই বিক্রি হিসেবে চিহ্নিত।",
+                    checkDigitInfo = "Luhn ✓ • স্টকে বিক্রি সম্পন্ন"
+                )
+            }
+
+            if (matchedInStock != null && scannerContext == ScannerContext.FOR_SALE) {
+                val brandName = brandById(matchedInStock.brandId).name
+                val buyStr = if (matchedInStock.buyPrice > 0.0) " • কেনা ${Fmt.taka(matchedInStock.buyPrice)}" else ""
+                return BarcodeValidationResult(
+                    rawValue = rawValue,
+                    normalizedValue = extractedImei,
+                    formatId = formatId,
+                    formatName = formatName,
+                    semanticType = BarcodeSemanticType.IMEI,
+                    signal = ScanSignalStatus.VALID,
+                    headlineBn = "স্টক থেকে পাওয়া গেছে • বিক্রির জন্য প্রস্তুত",
+                    detailBn = "$brandName ${matchedInStock.model}$buyStr — স্বয়ংক্রিয়ভাবে কার্টে যুক্ত হবে।",
+                    checkDigitInfo = "Luhn ✓ • স্টকে আছে",
+                    matchedInStockItem = matchedInStock
+                )
+            }
+
             return BarcodeValidationResult(
                 rawValue = rawValue,
                 normalizedValue = extractedImei,
@@ -375,8 +471,13 @@ object BarcodeValidator {
                 semanticType = BarcodeSemanticType.IMEI,
                 signal = ScanSignalStatus.VALID,
                 headlineBn = "সঠিক ও যাচাইকৃত IMEI",
-                detailBn = "১৫ ডিজিট GSMA Luhn চেক ডিজিট শতভাগ সঠিক • বিক্রির জন্য প্রস্তুত।",
-                checkDigitInfo = "Luhn ✓ (TAC: ${extractedImei.take(8)})"
+                detailBn = if (matchedInStock != null) {
+                    "স্টকে আছে: ${brandById(matchedInStock.brandId).name} ${matchedInStock.model} • ১৫ ডিজিট GSMA Luhn যাচাইকৃত।"
+                } else {
+                    "১৫ ডিজিট GSMA Luhn চেক ডিজিট শতভাগ সঠিক • ব্যবহারের জন্য প্রস্তুত।"
+                },
+                checkDigitInfo = "Luhn ✓ (TAC: ${extractedImei.take(8)})",
+                matchedInStockItem = matchedInStock
             )
         }
 
@@ -446,6 +547,21 @@ object BarcodeValidator {
                 headlineBn = "খুব ছোট বা আংশিক স্ক্যান",
                 detailBn = "মাত্র ${trimmed.length} অক্ষর পড়া গেছে। ঝাপসা হলে আবার কাছ থেকে স্ক্যান করুন।",
                 duplicateMatch = duplicateMatch
+            )
+        }
+
+        if (isQueuedAlready) {
+            return BarcodeValidationResult(
+                rawValue = rawValue,
+                normalizedValue = trimmed,
+                formatId = formatId,
+                formatName = formatName,
+                semanticType = semanticType,
+                signal = ScanSignalStatus.WARNING,
+                headlineBn = "তালিকায় আগেই যুক্ত আছে!",
+                detailBn = "এই কোডটি ইতিমধ্যেই বর্তমান ব্যাচে যোগ করা হয়েছে।",
+                duplicateMatch = duplicateMatch,
+                alreadyInQueue = true
             )
         }
 

@@ -20,14 +20,18 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountBalance
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Calculate
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Payments
 import androidx.compose.material.icons.outlined.PendingActions
 import androidx.compose.material.icons.outlined.PhoneAndroid
@@ -77,6 +81,7 @@ fun DashboardScreen(
     onOpenTargets: () -> Unit,
     onOpenDailySales: () -> Unit,
     onAddDailySale: () -> Unit,
+    onAddMultiSale: () -> Unit = {},
     onOpenIncentives: () -> Unit,
     onOpenCalculator: () -> Unit,
     onOpenClaims: (String?) -> Unit,
@@ -89,6 +94,12 @@ fun DashboardScreen(
     onOpenOfferActions: () -> Unit,
     onOpenScanner: () -> Unit,
     onOpenScanHistory: () -> Unit,
+    onOpenStockInventory: () -> Unit = {},
+    onOpenBulkStock: () -> Unit = {},
+    onOpenCashBook: () -> Unit = {},
+    onOpenCustomers: () -> Unit = {},
+    onOpenAnalytics: () -> Unit = {},
+    onOpenReminders: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Scaffold(
@@ -240,6 +251,32 @@ fun DashboardScreen(
                         Text("+ নগদ বিক্রি", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     }
                     FilledTonalButton(
+                        onClick = onAddMultiSale,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = AppColors.SuccessSoft,
+                            contentColor = AppColors.Success
+                        ),
+                        modifier = Modifier.testTag("dashboard_quick_multi_sale")
+                    ) {
+                        Icon(Icons.Outlined.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("মাল্টি বিক্রি", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    }
+                    FilledTonalButton(
+                        onClick = onOpenBulkStock,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = AppColors.PrimarySoft,
+                            contentColor = AppColors.PrimaryDark
+                        ),
+                        modifier = Modifier.testTag("dashboard_quick_bulk_stock")
+                    ) {
+                        Icon(Icons.Outlined.Inventory2, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("মাল্টি স্টক", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    }
+                    FilledTonalButton(
                         onClick = onAddSale,
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.filledTonalButtonColors(
@@ -305,6 +342,19 @@ fun DashboardScreen(
                         Text("লাভ-ক্ষতি", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     }
                     FilledTonalButton(
+                        onClick = onOpenStockInventory,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = AppColors.SuccessSoft,
+                            contentColor = AppColors.Success
+                        ),
+                        modifier = Modifier.testTag("dashboard_quick_stock")
+                    ) {
+                        Icon(Icons.Outlined.Inventory2, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("স্টক (${state.inStockCount})", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    }
+                    FilledTonalButton(
                         onClick = onOpenOfferActions,
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.filledTonalButtonColors(
@@ -329,6 +379,58 @@ fun DashboardScreen(
                         Icon(Icons.Outlined.BarChart, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("রিপোর্ট", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    }
+                    FilledTonalButton(
+                        onClick = onOpenCashBook,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = AppColors.SuccessSoft,
+                            contentColor = AppColors.Success
+                        ),
+                        modifier = Modifier.testTag("dashboard_quick_cashbook")
+                    ) {
+                        Icon(Icons.Outlined.AccountBalanceWallet, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("ক্যাশ বুক", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    }
+                    FilledTonalButton(
+                        onClick = onOpenCustomers,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = AppColors.PrimarySoft,
+                            contentColor = AppColors.PrimaryDark
+                        ),
+                        modifier = Modifier.testTag("dashboard_quick_customers")
+                    ) {
+                        Icon(Icons.Outlined.Groups, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("গ্রাহক", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    }
+                    FilledTonalButton(
+                        onClick = onOpenAnalytics,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = AppColors.InfoSoft,
+                            contentColor = AppColors.Info
+                        ),
+                        modifier = Modifier.testTag("dashboard_quick_analytics")
+                    ) {
+                        Icon(Icons.Outlined.Analytics, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("অ্যানালিটিক্স", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    }
+                    FilledTonalButton(
+                        onClick = onOpenReminders,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = if (state.pendingRemindersCount > 0) AppColors.WarningSoft else AppColors.PrimarySoft,
+                            contentColor = if (state.pendingRemindersCount > 0) AppColors.Warning else AppColors.PrimaryDark
+                        ),
+                        modifier = Modifier.testTag("dashboard_quick_reminders")
+                    ) {
+                        Icon(Icons.Outlined.NotificationsActive, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("রিমাইন্ডার (${state.pendingRemindersCount})", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     }
                 }
             }
@@ -490,12 +592,14 @@ fun DashboardScreen(
                             modifier = Modifier.weight(1f)
                         )
                         StatCard(
-                            title = "ইনসেনটিভ নিয়ম",
-                            value = "${state.incentives.size} টি",
-                            icon = Icons.Outlined.ReceiptLong,
+                            title = "স্টকে হ্যান্ডসেট (${Fmt.taka(state.inStockValue)})",
+                            value = "${Fmt.qty(state.inStockCount)} পিস",
+                            icon = Icons.Outlined.Inventory2,
                             color = AppColors.Info,
-                            onClick = onOpenIncentives,
-                            modifier = Modifier.weight(1f)
+                            onClick = onOpenStockInventory,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("dashboard_stock_card")
                         )
                     }
                 }

@@ -18,11 +18,14 @@ import com.example.data.model.IncentiveType
 import com.example.data.model.InstallmentSale
 import com.example.data.model.LiftingBatch
 import com.example.data.model.LiftingStatus
+import com.example.data.model.MonthlyTargetSnapshot
 import com.example.data.model.OfferAction
 import com.example.data.model.OfferActionCategory
 import com.example.data.model.OfferActionStatus
 import com.example.data.model.ScanHistoryRecord
 import com.example.data.model.SettlementReceipt
+import com.example.data.model.StockItem
+import com.example.data.model.StockStatus
 
 @Entity(tableName = "brand_targets")
 data class BrandTargetEntity(
@@ -83,7 +86,8 @@ data class InstallmentSaleEntity(
     @ColumnInfo(name = "note") val note: String = "",
     @ColumnInfo(name = "cost_price") val costPrice: Double = 0.0,
     @ColumnInfo(name = "extra_cost") val extraCost: Double = 0.0,
-    @ColumnInfo(name = "lifting_id") val liftingId: String = ""
+    @ColumnInfo(name = "lifting_id") val liftingId: String = "",
+    @ColumnInfo(name = "synced_to_target") val syncedToTarget: Boolean = true
 )
 
 @Entity(
@@ -222,7 +226,8 @@ fun SaleWithReceipts.toDomain() = InstallmentSale(
     note = sale.note,
     costPrice = sale.costPrice,
     extraCost = sale.extraCost,
-    liftingId = sale.liftingId
+    liftingId = sale.liftingId,
+    syncedToTarget = sale.syncedToTarget
 )
 
 fun InstallmentSale.toEntity() = InstallmentSaleEntity(
@@ -245,7 +250,8 @@ fun InstallmentSale.toEntity() = InstallmentSaleEntity(
     note = note,
     costPrice = costPrice,
     extraCost = extraCost,
-    liftingId = liftingId
+    liftingId = liftingId,
+    syncedToTarget = syncedToTarget
 )
 
 @Entity(tableName = "daily_sales")
@@ -264,7 +270,8 @@ data class DailySaleEntity(
     @ColumnInfo(name = "note") val note: String = "",
     @ColumnInfo(name = "cost_price") val costPrice: Double = 0.0,
     @ColumnInfo(name = "extra_cost") val extraCost: Double = 0.0,
-    @ColumnInfo(name = "lifting_id") val liftingId: String = ""
+    @ColumnInfo(name = "lifting_id") val liftingId: String = "",
+    @ColumnInfo(name = "synced_to_target") val syncedToTarget: Boolean = true
 )
 
 fun DailySaleEntity.toDomain() = DailySale(
@@ -282,7 +289,8 @@ fun DailySaleEntity.toDomain() = DailySale(
     note = note,
     costPrice = costPrice,
     extraCost = extraCost,
-    liftingId = liftingId
+    liftingId = liftingId,
+    syncedToTarget = syncedToTarget
 )
 
 fun DailySale.toEntity() = DailySaleEntity(
@@ -300,7 +308,8 @@ fun DailySale.toEntity() = DailySaleEntity(
     note = note,
     costPrice = costPrice,
     extraCost = extraCost,
-    liftingId = liftingId
+    liftingId = liftingId,
+    syncedToTarget = syncedToTarget
 )
 
 @Entity(tableName = "scan_history")
@@ -457,4 +466,90 @@ fun OfferAction.toEntity() = OfferActionEntity(
     actionCost = actionCost,
     status = status.name,
     whatHappenedNote = whatHappenedNote
+)
+
+@Entity(
+    tableName = "monthly_target_snapshots",
+    indices = [Index(value = ["month_label"]), Index(value = ["brand_id"])]
+)
+data class MonthlyTargetSnapshotEntity(
+    @PrimaryKey @ColumnInfo(name = "id") val id: String,
+    @ColumnInfo(name = "month_label") val monthLabel: String,
+    @ColumnInfo(name = "brand_id") val brandId: String,
+    @ColumnInfo(name = "target_qty") val targetQty: Int = 0,
+    @ColumnInfo(name = "achieved_qty") val achievedQty: Int = 0,
+    @ColumnInfo(name = "target_amount") val targetAmount: Double = 0.0,
+    @ColumnInfo(name = "achieved_amount") val achievedAmount: Double = 0.0,
+    @ColumnInfo(name = "archived_at") val archivedAtMillis: Long = System.currentTimeMillis()
+)
+
+fun MonthlyTargetSnapshotEntity.toDomain() = MonthlyTargetSnapshot(
+    id = id,
+    monthLabel = monthLabel,
+    brandId = brandId,
+    targetQty = targetQty,
+    achievedQty = achievedQty,
+    targetAmount = targetAmount,
+    achievedAmount = achievedAmount,
+    archivedAtMillis = archivedAtMillis
+)
+
+fun MonthlyTargetSnapshot.toEntity() = MonthlyTargetSnapshotEntity(
+    id = id,
+    monthLabel = monthLabel,
+    brandId = brandId,
+    targetQty = targetQty,
+    achievedQty = achievedQty,
+    targetAmount = targetAmount,
+    achievedAmount = achievedAmount,
+    archivedAtMillis = archivedAtMillis
+)
+
+@Entity(
+    tableName = "stock_items",
+    indices = [Index(value = ["brand_id"]), Index(value = ["imei"])]
+)
+data class StockItemEntity(
+    @PrimaryKey @ColumnInfo(name = "id") val id: String,
+    @ColumnInfo(name = "brand_id") val brandId: String,
+    @ColumnInfo(name = "model") val model: String,
+    @ColumnInfo(name = "variant") val variant: String = "",
+    @ColumnInfo(name = "imei") val imei: String = "",
+    @ColumnInfo(name = "buy_price") val buyPrice: Double = 0.0,
+    @ColumnInfo(name = "lifting_id") val liftingId: String = "",
+    @ColumnInfo(name = "status") val status: String = StockStatus.inStock.name,
+    @ColumnInfo(name = "sold_sale_id") val soldSaleId: String = "",
+    @ColumnInfo(name = "note") val note: String = "",
+    @ColumnInfo(name = "added_at") val addedAtMillis: Long = System.currentTimeMillis(),
+    @ColumnInfo(name = "sold_at") val soldAtMillis: Long? = null
+)
+
+fun StockItemEntity.toDomain() = StockItem(
+    id = id,
+    brandId = brandId,
+    model = model,
+    variant = variant,
+    imei = imei,
+    buyPrice = buyPrice,
+    liftingId = liftingId,
+    status = StockStatus.entries.firstOrNull { it.name == status } ?: StockStatus.inStock,
+    soldSaleId = soldSaleId,
+    note = note,
+    addedAtMillis = addedAtMillis,
+    soldAtMillis = soldAtMillis
+)
+
+fun StockItem.toEntity() = StockItemEntity(
+    id = id,
+    brandId = brandId,
+    model = model,
+    variant = variant,
+    imei = imei,
+    buyPrice = buyPrice,
+    liftingId = liftingId,
+    status = status.name,
+    soldSaleId = soldSaleId,
+    note = note,
+    addedAtMillis = addedAtMillis,
+    soldAtMillis = soldAtMillis
 )

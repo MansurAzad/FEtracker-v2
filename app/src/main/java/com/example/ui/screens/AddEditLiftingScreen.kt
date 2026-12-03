@@ -52,12 +52,13 @@ import com.example.R
 import com.example.core.constants.brandById
 import com.example.core.constants.kBrands
 import com.example.core.utils.Fmt
+import com.example.core.utils.IdGenerator
+import com.example.core.utils.ValidationUtils
 import com.example.data.model.LiftingBatch
 import com.example.data.model.LiftingStatus
 import com.example.ui.components.FirozaCard
 import com.example.ui.theme.AppColors
 import com.example.ui.viewmodel.TrackerUiState
-import java.util.UUID
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -529,13 +530,24 @@ fun AddEditLiftingScreen(
                         error = "লিফটিং শিরোনাম অথবা মডেল লিখুন"
                         return@Button
                     }
+                    if (!ValidationUtils.isValidNonNegativeAmount(unitBuyText) ||
+                        !ValidationUtils.isValidNonNegativeAmount(totalBuyText) ||
+                        !ValidationUtils.isValidNonNegativeAmount(extraExpenseText) ||
+                        !ValidationUtils.isValidNonNegativeAmount(instantRebateText) ||
+                        !ValidationUtils.isValidNonNegativeAmount(priceDropLossText) ||
+                        !ValidationUtils.isValidNonNegativeAmount(directSalesRevenueText) ||
+                        !ValidationUtils.isValidNonNegativeAmount(claimedBonusText)
+                    ) {
+                        error = "টাকার পরিমাণ শূন্য বা তার বেশি হতে হবে"
+                        return@Button
+                    }
                     if (previewBatch.effectiveBuyTotal <= 0.0) {
                         error = "কেনা দাম বা মোট কেনা বিল লিখুন"
                         return@Button
                     }
                     onSave(
                         LiftingBatch(
-                            id = existing?.id ?: "lift_${UUID.randomUUID().toString().take(8)}",
+                            id = existing?.id ?: IdGenerator.newId("lift"),
                             brandId = brandId,
                             title = trimmedTitle,
                             modelName = modelName.trim(),

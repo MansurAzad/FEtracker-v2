@@ -16,14 +16,24 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AccountBalance
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.AdminPanelSettings
+import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Calculate
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material.icons.outlined.FolderCopy
+import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Handshake
 import androidx.compose.material.icons.outlined.HelpOutline
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Payments
 import androidx.compose.material.icons.outlined.PointOfSale
 import androidx.compose.material.icons.outlined.QrCode2
@@ -31,6 +41,7 @@ import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Storefront
+import androidx.compose.material.icons.outlined.SyncAlt
 import androidx.compose.material.icons.outlined.TrendingUp
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -50,6 +61,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.core.i18n.LocalAppStrings
 import com.example.data.model.ShopProfile
 import com.example.ui.components.FirozaCard
 import com.example.ui.theme.AppColors
@@ -68,9 +80,23 @@ private data class MoreMenuItem(
 @Composable
 fun MoreScreen(
     shopProfile: ShopProfile,
+    inStockCount: Int = 0,
+    isPinEnabled: Boolean = false,
+    pendingRemindersCount: Int = 0,
     onOpenScanner: () -> Unit,
     onOpenScanHistory: () -> Unit,
+    onOpenStockInventory: () -> Unit = {},
     onOpenDailySales: () -> Unit,
+    onOpenCashBook: () -> Unit = {},
+    onOpenCustomers: () -> Unit = {},
+    onOpenAnalytics: () -> Unit = {},
+    onOpenReminders: () -> Unit = {},
+    onOpenBankReconciliation: () -> Unit = {},
+    onOpenPolicyStore: () -> Unit = {},
+    onOpenStaffShop: () -> Unit = {},
+    onOpenCloudSyncRoles: () -> Unit = {},
+    onOpenAuditLog: () -> Unit = {},
+    onOpenBackupManager: () -> Unit = {},
     onOpenSearch: () -> Unit,
     onOpenIncentives: () -> Unit,
     onOpenCalculator: () -> Unit,
@@ -80,11 +106,13 @@ fun MoreScreen(
     onOpenLiftings: () -> Unit,
     onOpenOfferActions: () -> Unit,
     onOpenPartners: () -> Unit,
+    onOpenPinSetup: () -> Unit = {},
     onOpenSettings: () -> Unit,
     onOpenShopProfile: () -> Unit,
     onOpenHelpGuide: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalAppStrings.current
     val items = listOf(
         MoreMenuItem(
             tag = "more_scanner_card",
@@ -103,6 +131,15 @@ fun MoreScreen(
             title = "স্ক্যান হিস্ট্রি ও বারকোড তৈরি",
             subtitle = "আগের স্ক্যান করা IMEI/কোড তালিকা, CSV এক্সপোর্ট ও নতুন Code-128 / QR কোড তৈরি",
             onClick = onOpenScanHistory
+        ),
+        MoreMenuItem(
+            tag = "more_stock_card",
+            icon = Icons.Outlined.Inventory2,
+            color = AppColors.Primary,
+            soft = AppColors.PrimarySoft,
+            title = "স্টক ও IMEI ইনভেন্টরি ($inStockCount পিস)",
+            subtitle = "দোকানের থাকা ফোনের IMEI, ভ্যারিয়েন্ট ও কেনা দাম সংরক্ষণ ও সরাসরি বিক্রি",
+            onClick = onOpenStockInventory
         ),
         MoreMenuItem(
             tag = "more_pnl_card",
@@ -204,12 +241,111 @@ fun MoreScreen(
             onClick = onOpenShopProfile
         ),
         MoreMenuItem(
+            tag = "more_pin_lock_card",
+            icon = Icons.Outlined.Lock,
+            color = if (isPinEnabled) AppColors.Success else AppColors.PrimaryDark,
+            soft = if (isPinEnabled) AppColors.SuccessSoft else AppColors.PrimarySoft,
+            title = "অ্যাপ পিন লক ও নিরাপত্তা",
+            subtitle = if (isPinEnabled) "পিন লক চালু আছে — পরিবর্তন বা বন্ধ করুন" else "৪–৬ সংখ্যার পিন লক চালু করুন",
+            onClick = onOpenPinSetup
+        ),
+        MoreMenuItem(
+            tag = "more_cash_book_card",
+            icon = Icons.Outlined.AccountBalanceWallet,
+            color = AppColors.Success,
+            soft = AppColors.SuccessSoft,
+            title = strings.cashBookTitle,
+            subtitle = "দৈনিক নগদ জমা-খরচ, বিক্রি থেকে স্বয়ংক্রিয় জমা ও হাতে থাকা ক্যাশ ব্যালেন্স",
+            onClick = onOpenCashBook
+        ),
+        MoreMenuItem(
+            tag = "more_customers_card",
+            icon = Icons.Outlined.Groups,
+            color = AppColors.Primary,
+            soft = AppColors.PrimarySoft,
+            title = strings.customersTitle,
+            subtitle = "সব নগদ ও কিস্তি ক্রেতার কেনাকাটার ইতিহাস, ফোন ও নোট",
+            onClick = onOpenCustomers
+        ),
+        MoreMenuItem(
+            tag = "more_analytics_card",
+            icon = Icons.Outlined.Analytics,
+            color = AppColors.Info,
+            soft = AppColors.InfoSoft,
+            title = strings.analyticsTitle,
+            subtitle = "ব্র্যান্ডভিত্তিক আয় ও লাভ, পেমেন্ট ভাগ, সেরা মডেল এবং পার্টনার সেটেলমেন্ট গতি",
+            onClick = onOpenAnalytics
+        ),
+        MoreMenuItem(
+            tag = "more_reminders_card",
+            icon = Icons.Outlined.NotificationsActive,
+            color = if (pendingRemindersCount > 0) AppColors.Warning else AppColors.PrimaryDark,
+            soft = if (pendingRemindersCount > 0) AppColors.WarningSoft else AppColors.PrimarySoft,
+            title = "${strings.remindersTitle}${if (pendingRemindersCount > 0) " ($pendingRemindersCount)" else ""}",
+            subtitle = "বকেয়া কিস্তি ও ক্লেইম অ্যালার্ট, নিজস্ব রিমাইন্ডার এবং সিস্টেম নোটিফিকেশন",
+            onClick = onOpenReminders
+        ),
+        MoreMenuItem(
+            tag = "more_reconciliation_card",
+            icon = Icons.Outlined.AccountBalance,
+            color = AppColors.PrimaryDark,
+            soft = AppColors.PrimarySoft,
+            title = strings.bankReconciliationTitle,
+            subtitle = "EMI রিসিট ও ক্লেইমের টাকা ব্যাংক/MFS স্টেটমেন্টের সাথে মিলান",
+            onClick = onOpenBankReconciliation
+        ),
+        MoreMenuItem(
+            tag = "more_policy_store_card",
+            icon = Icons.Outlined.Description,
+            color = AppColors.Info,
+            soft = AppColors.InfoSoft,
+            title = strings.policyStoreTitle,
+            subtitle = "ব্র্যান্ড সার্কুলার, স্ল্যাব, প্রাইস প্রোটেকশন ও ডেমো পলিসি সংরক্ষণ",
+            onClick = onOpenPolicyStore
+        ),
+        MoreMenuItem(
+            tag = "more_staff_shop_card",
+            icon = Icons.Outlined.AdminPanelSettings,
+            color = AppColors.Primary,
+            soft = AppColors.PrimarySoft,
+            title = strings.staffShopTitle,
+            subtitle = "স্টাফ ও রিটেইলার তালিকা, শাখা এবং বর্তমান ইউজার রোল সুইচার",
+            onClick = onOpenStaffShop
+        ),
+        MoreMenuItem(
+            tag = "more_cloud_sync_roles_card",
+            icon = Icons.Outlined.SyncAlt,
+            color = AppColors.Info,
+            soft = AppColors.InfoSoft,
+            title = strings.cloudSyncRolesTitle,
+            subtitle = "অফলাইন ডিভাইস-টু-ডিভাইস সিংক প্যাকেজ ও ইউজার রোল অধিকার তালিকা",
+            onClick = onOpenCloudSyncRoles
+        ),
+        MoreMenuItem(
+            tag = "more_audit_log_card",
+            icon = Icons.Outlined.History,
+            color = AppColors.Warning,
+            soft = AppColors.WarningSoft,
+            title = strings.auditLogTitle,
+            subtitle = "বিক্রি, রিসিট, স্টক ও সেটিংসের স্বয়ংক্রিয় অডিট ইতিহাস এবং CSV",
+            onClick = onOpenAuditLog
+        ),
+        MoreMenuItem(
+            tag = "more_backup_manager_card",
+            icon = Icons.Outlined.FolderCopy,
+            color = AppColors.PrimaryDark,
+            soft = AppColors.PrimarySoft,
+            title = strings.backupManagerTitle,
+            subtitle = "ফোনে সেভ থাকা সব ব্যাকআপ, সেফটি স্ন্যাপশট ও CSV ফাইল পরিচালনা",
+            onClick = onOpenBackupManager
+        ),
+        MoreMenuItem(
             tag = "more_settings_card",
             icon = Icons.Outlined.Backup,
             color = AppColors.PrimaryDark,
             soft = AppColors.PrimarySoft,
-            title = "ডেটা ও ব্যাকআপ",
-            subtitle = "একটিমাত্র ডাটাবেজ — এক ট্যাপে ব্যাকআপ, ডাউনলোড ও রিস্টোর",
+            title = strings.settingsTitle,
+            subtitle = "ডার্ক মোড, ভাষা, পিন লক ও এনক্রিপ্টেড ব্যাকআপ / রিস্টোর",
             onClick = onOpenSettings
         ),
         MoreMenuItem(
@@ -231,7 +367,7 @@ fun MoreScreen(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = AppColors.Background),
                 title = {
                     Text(
-                        text = "আরও",
+                        text = strings.moreTitle,
                         fontWeight = FontWeight.Bold,
                         fontSize = 19.sp,
                         color = AppColors.TextPrimary

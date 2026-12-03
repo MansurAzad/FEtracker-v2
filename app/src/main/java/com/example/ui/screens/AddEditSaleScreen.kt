@@ -13,9 +13,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -32,6 +35,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -71,11 +75,14 @@ fun AddEditSaleScreen(
     initialBrandId: String? = null,
     initialImei: String? = null,
     initialLiftingId: String? = null,
+    initialModel: String? = null,
+    initialCostPrice: Double? = null,
+    initialStockId: String? = null,
     scannedImei: String? = null,
     onConsumeScannedImei: () -> Unit = {},
     onScanImei: () -> Unit = {},
     onBack: () -> Unit,
-    onSave: (sale: DailySale, syncTarget: Boolean) -> Unit
+    onSave: (sale: DailySale, syncTarget: Boolean, stockIdHint: String?) -> Unit
 ) {
     val existing = remember(saleId, state.dailySales) {
         saleId?.let { id -> state.dailySales.firstOrNull { it.id == id } }
@@ -97,8 +104,8 @@ fun AddEditSaleScreen(
         state.liftingBatches.filter { it.brandId == brandId }
     }
 
-    var model by remember(existing, initialLifting) {
-        mutableStateOf(existing?.model ?: initialLifting?.modelName.orEmpty())
+    var model by remember(existing, initialModel, initialLifting) {
+        mutableStateOf(existing?.model ?: initialModel ?: initialLifting?.modelName.orEmpty())
     }
     var imei by remember(existing, initialImei) { mutableStateOf(existing?.imei ?: initialImei.orEmpty()) }
     LaunchedEffect(scannedImei) {
@@ -115,8 +122,9 @@ fun AddEditSaleScreen(
             if (existing != null && existing.unitPrice > 0.0) Fmt.formatSimpleNumber(existing.unitPrice) else ""
         )
     }
-    var costPriceText by remember(existing, initialLifting) {
+    var costPriceText by remember(existing, initialCostPrice, initialLifting) {
         val defaultCost = existing?.costPrice?.takeIf { it > 0.0 }
+            ?: initialCostPrice?.takeIf { it > 0.0 }
             ?: initialLifting?.effectiveUnitCost?.takeIf { it > 0.0 }
         mutableStateOf(if (defaultCost != null) Fmt.formatSimpleNumber(defaultCost) else "")
     }
@@ -139,7 +147,7 @@ fun AddEditSaleScreen(
     }
     var showDatePicker by remember { mutableStateOf(false) }
     var note by remember(existing) { mutableStateOf(existing?.note.orEmpty()) }
-    var syncTarget by remember { mutableStateOf(true) }
+    var syncTarget by remember(existing) { mutableStateOf(existing?.syncedToTarget ?: true) }
     var error by remember { mutableStateOf<String?>(null) }
 
     val qty = (quantityText.trim().toIntOrNull() ?: 1).coerceAtLeast(1)
@@ -250,9 +258,12 @@ fun AddEditSaleScreen(
             )
 
             val imeiTrim = imei.trim()
+            val imeiConflict = remember(imeiTrim, existing?.id, state.dailySales, state.installmentSales, state.stockItems) {
+                state.findSaleImeiConflict(imeiTrim, excludeSaleId = existing?.id)
+            }
             OutlinedTextField(
                 value = imei,
-                onValueChange = { imei = it },
+                onValueChange = { imei = it; error = null },
                 label = { Text("IMEI নম্বর (স্ক্যান বা টাইপ করুন)") },
                 trailingIcon = {
                     IconButton(
@@ -295,8 +306,38 @@ fun AddEditSaleScreen(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("daily_sale_imei_input")
             )
+            if (imeiConflict != null) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = AppColors.DangerSoft,
+                    modifier = Modifier.testTag("daily_sale_imei_conflict_banner")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.ErrorOutline,
+                            contentDescription = null,
+                            tint = AppColors.Danger,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = imeiConflict.summary,
+                            color = AppColors.Danger,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.5.sp
+                        )
+                    }
+                }
+            }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -570,18 +611,23 @@ fun AddEditSaleScreen(
             Button(
                 onClick = {
                     val parsedQty = quantityText.trim().toIntOrNull() ?: 0
+                    val imeiFormatError = com.example.data.model.ImeiConflictFinder.validateImeiFormat(imeiTrim, requireNonBlank = false)
                     when {
                         model.trim().isEmpty() -> error = "মোবাইলের মডেল লিখুন"
                         parsedQty <= 0 -> error = "সঠিক সংখ্যা লিখুন"
                         unitPrice <= 0.0 -> error = "বিক্রয় মূল্য লিখুন"
+                        imeiFormatError != null -> error = imeiFormatError
+                        !com.example.core.utils.ValidationUtils.isValidPhoneOrBlank(customerPhone) ->
+                            error = "সঠিক ক্রেতার মোবাইল নম্বর দিন (৬-১৫ সংখ্যা)"
+                        imeiConflict != null -> error = imeiConflict.summary
                         else -> {
                             error = null
                             onSave(
                                 DailySale(
-                                    id = existing?.id ?: System.currentTimeMillis().toString(),
+                                    id = existing?.id ?: com.example.core.utils.IdGenerator.newId("sale"),
                                     brandId = brandId,
                                     model = model.trim(),
-                                    imei = imei.trim(),
+                                    imei = imeiTrim,
                                     quantity = parsedQty,
                                     unitPrice = unitPrice,
                                     totalAmount = parsedQty * unitPrice,
@@ -592,9 +638,11 @@ fun AddEditSaleScreen(
                                     note = note.trim(),
                                     costPrice = effectiveUnitCost,
                                     extraCost = extraCost,
-                                    liftingId = liftingId
+                                    liftingId = liftingId,
+                                    syncedToTarget = syncTarget
                                 ),
-                                syncTarget
+                                syncTarget,
+                                initialStockId
                             )
                             onBack()
                         }

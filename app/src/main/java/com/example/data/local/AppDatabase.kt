@@ -18,18 +18,28 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SettlementReceiptEntity::class,
         ScanHistoryEntity::class,
         LiftingBatchEntity::class,
-        OfferActionEntity::class
+        OfferActionEntity::class,
+        MonthlyTargetSnapshotEntity::class,
+        StockItemEntity::class,
+        CustomerProfileEntity::class,
+        StaffMemberEntity::class,
+        PolicyDocumentEntity::class,
+        BankReconciliationEntity::class,
+        ReminderItemEntity::class,
+        AuditLogEntity::class,
+        CashBookEntryEntity::class
     ],
-    version = 5,
+    version = 7,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun trackerDao(): TrackerDao
+    abstract fun extendedDao(): ExtendedDao
 
     companion object {
         const val DB_FILE_NAME = "firoza_tracker.db"
 
-        private val MIGRATION_1_2 = object : Migration(1, 2) {
+        val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
                     """
@@ -43,7 +53,7 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
-        private val MIGRATION_2_3 = object : Migration(2, 3) {
+        val MIGRATION_2_3 = object : Migration(2, 3) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
                     """
@@ -66,7 +76,7 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
-        private val MIGRATION_3_4 = object : Migration(3, 4) {
+        val MIGRATION_3_4 = object : Migration(3, 4) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
                     """
@@ -85,7 +95,7 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
-        private val MIGRATION_4_5 = object : Migration(4, 5) {
+        val MIGRATION_4_5 = object : Migration(4, 5) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE daily_sales ADD COLUMN cost_price REAL NOT NULL DEFAULT 0.0")
                 db.execSQL("ALTER TABLE daily_sales ADD COLUMN extra_cost REAL NOT NULL DEFAULT 0.0")
@@ -142,6 +152,165 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE daily_sales ADD COLUMN synced_to_target INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE installment_sales ADD COLUMN synced_to_target INTEGER NOT NULL DEFAULT 1")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS monthly_target_snapshots (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        month_label TEXT NOT NULL,
+                        brand_id TEXT NOT NULL,
+                        target_qty INTEGER NOT NULL DEFAULT 0,
+                        achieved_qty INTEGER NOT NULL DEFAULT 0,
+                        target_amount REAL NOT NULL DEFAULT 0.0,
+                        achieved_amount REAL NOT NULL DEFAULT 0.0,
+                        archived_at INTEGER NOT NULL DEFAULT 0
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_monthly_target_snapshots_month_label ON monthly_target_snapshots(month_label)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_monthly_target_snapshots_brand_id ON monthly_target_snapshots(brand_id)")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS stock_items (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        brand_id TEXT NOT NULL,
+                        model TEXT NOT NULL,
+                        variant TEXT NOT NULL DEFAULT '',
+                        imei TEXT NOT NULL DEFAULT '',
+                        buy_price REAL NOT NULL DEFAULT 0.0,
+                        lifting_id TEXT NOT NULL DEFAULT '',
+                        status TEXT NOT NULL DEFAULT 'inStock',
+                        sold_sale_id TEXT NOT NULL DEFAULT '',
+                        note TEXT NOT NULL DEFAULT '',
+                        added_at INTEGER NOT NULL DEFAULT 0,
+                        sold_at INTEGER
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_stock_items_brand_id ON stock_items(brand_id)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_stock_items_imei ON stock_items(imei)")
+            }
+        }
+
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS customer_profiles (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        name TEXT NOT NULL,
+                        phone TEXT NOT NULL,
+                        address TEXT NOT NULL,
+                        nid_or_id TEXT NOT NULL,
+                        credit_note TEXT NOT NULL,
+                        updated_at INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_customer_profiles_phone ON customer_profiles(phone)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS staff_members (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        name TEXT NOT NULL,
+                        phone TEXT NOT NULL,
+                        role TEXT NOT NULL,
+                        branch_or_shop TEXT NOT NULL,
+                        assigned_brand_id TEXT NOT NULL,
+                        active INTEGER NOT NULL,
+                        note TEXT NOT NULL,
+                        created_at INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS policy_documents (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        brand_id TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        category TEXT NOT NULL,
+                        period TEXT NOT NULL,
+                        content TEXT NOT NULL,
+                        pinned INTEGER NOT NULL,
+                        updated_at INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_policy_documents_brand_id ON policy_documents(brand_id)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS bank_reconciliations (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        source_type TEXT NOT NULL,
+                        source_id TEXT NOT NULL,
+                        partner_or_bank TEXT NOT NULL,
+                        bank_reference TEXT NOT NULL,
+                        expected_amount REAL NOT NULL,
+                        bank_amount REAL NOT NULL,
+                        status TEXT NOT NULL,
+                        entry_date INTEGER NOT NULL,
+                        note TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_bank_reconciliations_source_id ON bank_reconciliations(source_id)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS reminders (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        title TEXT NOT NULL,
+                        description TEXT NOT NULL,
+                        category TEXT NOT NULL,
+                        due_at INTEGER NOT NULL,
+                        brand_id TEXT NOT NULL,
+                        completed INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_reminders_due_at ON reminders(due_at)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS audit_logs (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        action_type TEXT NOT NULL,
+                        entity_type TEXT NOT NULL,
+                        entity_id TEXT NOT NULL,
+                        summary TEXT NOT NULL,
+                        actor_name TEXT NOT NULL,
+                        actor_role TEXT NOT NULL,
+                        created_at INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_audit_logs_created_at ON audit_logs(created_at)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS cash_book_entries (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        type TEXT NOT NULL,
+                        category TEXT NOT NULL,
+                        amount REAL NOT NULL,
+                        payment_method TEXT NOT NULL,
+                        party_or_ref TEXT NOT NULL,
+                        note TEXT NOT NULL,
+                        entry_date INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_cash_book_entries_entry_date ON cash_book_entries(entry_date)")
+            }
+        }
+
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
@@ -152,9 +321,22 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     DB_FILE_NAME
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(
+                        MIGRATION_1_2,
+                        MIGRATION_2_3,
+                        MIGRATION_3_4,
+                        MIGRATION_4_5,
+                        MIGRATION_5_6,
+                        MIGRATION_6_7
+                    )
                     .build()
                     .also { INSTANCE = it }
+            }
+        }
+
+        fun setInstanceForTesting(db: AppDatabase?) {
+            synchronized(this) {
+                INSTANCE = db
             }
         }
     }

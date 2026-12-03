@@ -20,4 +20,6 @@
     <string name="cd_scan_barcode">বারকোড বা IMEI স্ক্যান করুন</string>
     <string name="cd_torch">ফ্ল্যাশলাইট চালু বা বন্ধ করুন</string>
     <string name="cd_pick_image">গ্যালারি থেকে ছবি বেছে নিন</string>
+    <string name="cd_share_receipt">রসিদ শেয়ার করুন</string>
+    <string name="cd_notifications">নোটিফিকেশন</string>
 </resources>

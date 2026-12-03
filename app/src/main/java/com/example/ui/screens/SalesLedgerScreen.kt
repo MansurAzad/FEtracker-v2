@@ -53,15 +53,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import androidx.compose.material.icons.outlined.Receipt
+import androidx.compose.ui.platform.LocalContext
 import com.example.core.constants.brandById
 import com.example.core.constants.kBrands
 import com.example.core.utils.Fmt
+import com.example.core.utils.ReceiptGenerator
 import com.example.data.model.DailySale
 import com.example.ui.components.DailySaleCard
 import com.example.ui.components.EmptyState
 import com.example.ui.components.StatCard
 import com.example.ui.theme.AppColors
 import com.example.ui.viewmodel.TrackerUiState
+
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.FilledTonalButton
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -72,10 +79,12 @@ fun SalesLedgerScreen(
     onScanSearch: () -> Unit = {},
     onBack: () -> Unit,
     onAddSale: () -> Unit,
+    onAddMultiSale: () -> Unit = {},
     onEditSale: (String) -> Unit,
     onDeleteSale: (String) -> Unit,
     onExportCsv: () -> Unit
 ) {
+    val context = LocalContext.current
     var selectedBrandId by remember { mutableStateOf<String?>(null) }
     var searchQuery by remember { mutableStateOf("") }
     LaunchedEffect(scannedQuery) {
@@ -133,6 +142,23 @@ fun SalesLedgerScreen(
             },
             dismissButton = {
                 Row {
+                    TextButton(
+                        onClick = {
+                            runCatching {
+                                val payload = ReceiptGenerator.fromDailySale(sale, state.shopProfile)
+                                val file = ReceiptGenerator.writeReceiptPng(context, payload, state.shopProfile)
+                                ReceiptGenerator.shareReceiptPng(
+                                    context,
+                                    file,
+                                    "${state.shopProfile.shopName} — ${sale.model} রসিদ"
+                                )
+                            }
+                            selectedSaleForMenu = null
+                        },
+                        modifier = Modifier.testTag("daily_sale_share_receipt_button")
+                    ) {
+                        Text("রসিদ (PNG)", color = AppColors.PrimaryDark)
+                    }
                     TextButton(
                         onClick = {
                             selectedSaleForMenu = null
@@ -246,6 +272,25 @@ fun SalesLedgerScreen(
                         color = AppColors.Success,
                         modifier = Modifier.weight(1f)
                     )
+                }
+            }
+
+            item {
+                FilledTonalButton(
+                    onClick = onAddMultiSale,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = AppColors.PrimarySoft,
+                        contentColor = AppColors.PrimaryDark
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("sales_open_multi_sale_button")
+                ) {
+                    Icon(Icons.Outlined.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("একসাথে অনেক প্রোডাক্ট স্ক্যান করে বিক্রি করুন", fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
                 }
             }
 

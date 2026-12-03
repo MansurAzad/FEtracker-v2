@@ -13,6 +13,7 @@ import kotlin.math.roundToLong
 object Fmt {
     private val enUsSymbols = DecimalFormatSymbols(Locale.US)
     private val dateFormatter = DateTimeFormatter.ofPattern("dd MMM yyyy", Locale.US)
+    private val dateTimeFormatter = DateTimeFormatter.ofPattern("dd MMM yyyy, hh:mm a", Locale.US)
 
     /**
      * Indian/Bangladeshi grouping (#,##,###) matching Dart's NumberFormat('#,##,###', 'en_IN').
@@ -38,6 +39,13 @@ object Fmt {
             .atZone(ZoneId.systemDefault())
             .toLocalDate()
         return localDate.format(dateFormatter)
+    }
+
+    fun dateTime(epochMillis: Long): String {
+        val ldt = Instant.ofEpochMilli(epochMillis)
+            .atZone(ZoneId.systemDefault())
+            .toLocalDateTime()
+        return ldt.format(dateTimeFormatter)
     }
 
     fun dateIso(epochMillis: Long): String {

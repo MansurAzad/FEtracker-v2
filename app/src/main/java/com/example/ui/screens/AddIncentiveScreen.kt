@@ -44,6 +44,8 @@ import com.example.R
 import com.example.core.constants.brandById
 import com.example.core.constants.kBrands
 import com.example.core.utils.Fmt
+import com.example.core.utils.IdGenerator
+import com.example.core.utils.ValidationUtils
 import com.example.data.model.IncentiveRule
 import com.example.data.model.IncentiveType
 import com.example.ui.theme.AppColors
@@ -229,18 +231,26 @@ fun AddIncentiveScreen(
 
             Button(
                 onClick = {
-                    if (title.trim().isEmpty()) {
-                        error = "ইনসেনটিভের শিরোনাম লিখুন"
-                        return@Button
+                    val trimmedAmount = amount.trim()
+                    val parsedAmount = if (trimmedAmount.isEmpty()) 0.0 else trimmedAmount.toDoubleOrNull()
+                    when {
+                        title.trim().isEmpty() -> {
+                            error = "ইনসেনটিভের শিরোনাম লিখুন"
+                            return@Button
+                        }
+                        parsedAmount == null || !ValidationUtils.isValidNonNegativeAmount(trimmedAmount) -> {
+                            error = "প্রতি ইউনিটে সঠিক টাকার পরিমাণ লিখুন (ঋণাত্মক নয়)"
+                            return@Button
+                        }
                     }
                     error = null
                     onSave(
                         IncentiveRule(
-                            id = existing?.id ?: System.currentTimeMillis().toString(),
+                            id = existing?.id ?: IdGenerator.newId("inc"),
                             brandId = brandId,
                             title = title.trim(),
                             type = type,
-                            amountPerUnit = amount.trim().toDoubleOrNull() ?: 0.0,
+                            amountPerUnit = parsedAmount,
                             period = period.trim(),
                             policyNote = note.trim()
                         )

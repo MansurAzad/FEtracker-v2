@@ -66,7 +66,14 @@ import com.example.core.constants.PartnerVerification
 import com.example.core.constants.brandById
 import com.example.core.constants.kFinancePartners
 import com.example.core.utils.Fmt
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import com.example.data.model.ClaimStatus
+import com.example.data.model.IncentiveRule
+import com.example.data.model.IncentiveType
+import com.example.data.model.StockStatus
+
 import com.example.ui.components.BrandLogo
 import com.example.ui.components.DailySaleCard
 import com.example.ui.components.EmptyState
@@ -92,15 +99,21 @@ fun BrandDetailScreen(
     onAddSale: (String) -> Unit,
     onOpenPartners: () -> Unit,
     onOpenSale: (String) -> Unit,
+    onEditDailySale: (String) -> Unit = {},
+    onOpenBrandStock: (String) -> Unit = {},
     onOpenBrandPnL: (String) -> Unit = {},
     onAddLiftingForBrand: (String) -> Unit = {},
-    onAddActionForBrand: (String) -> Unit = {}
+    onAddActionForBrand: (String) -> Unit = {},
+    onEditIncentive: (String) -> Unit = {},
+    onDeleteIncentive: (String) -> Unit = {},
+    onCreateClaimFromRule: (IncentiveRule) -> Unit = {}
 ) {
     val brand = brandById(brandId)
     val target = state.targetForBrand(brand.id)
     val incentives = state.incentives.filter { it.brandId == brand.id }
     val claims = state.claimsForBrand(brand.id)
     val dailySales = state.dailySalesForBrand(brand.id)
+    val brandInStockCount = state.stockForBrand(brand.id).count { it.status == StockStatus.inStock }
     val policyNote = state.policyNoteForBrand(brand.id)
     val emiSales = state.salesForBrand(brand.id)
     val emiPartners = kFinancePartners.filter {
@@ -109,6 +122,14 @@ fun BrandDetailScreen(
 
     var showPolicyDialog by remember { mutableStateOf(false) }
     var draftNote by remember(policyNote) { mutableStateOf(policyNote) }
+    var incentiveTypeFilter by remember { mutableStateOf<IncentiveType?>(null) }
+    var selectedIncentive by remember { mutableStateOf<IncentiveRule?>(null) }
+    var pendingDeleteIncentive by remember { mutableStateOf<IncentiveRule?>(null) }
+
+    val filteredIncentives = remember(incentives, incentiveTypeFilter) {
+        if (incentiveTypeFilter == null) incentives
+        else incentives.filter { it.type == incentiveTypeFilter }
+    }
 
     if (showPolicyDialog) {
         AlertDialog(
@@ -139,6 +160,70 @@ fun BrandDetailScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showPolicyDialog = false }) { Text("বাতিল") }
+            }
+        )
+    }
+
+    selectedIncentive?.let { rule ->
+        val autoEstimated = state.autoEstimatedForRule(rule)
+        AlertDialog(
+            onDismissRequest = { selectedIncentive = null },
+            containerColor = AppColors.Surface,
+            title = { Text(rule.title, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("${brand.name} • ${rule.type.labelBn}")
+                    Text("প্রতি ইউনিট: ${Fmt.taka(rule.amountPerUnit)}")
+                    Text("অটো প্রাপ্য: ${Fmt.taka(autoEstimated)}", fontWeight = FontWeight.Bold, color = AppColors.Success)
+                    if (rule.period.isNotBlank()) Text("সময়কাল: ${rule.period}")
+                    if (rule.policyNote.isNotBlank()) Text("নোট: ${rule.policyNote}", color = AppColors.TextSecondary)
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        selectedIncentive = null
+                        onCreateClaimFromRule(rule)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.Primary)
+                ) { Text("ক্লেইম করুন") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(
+                        onClick = {
+                            selectedIncentive = null
+                            onEditIncentive(rule.id)
+                        }
+                    ) { Text("এডিট") }
+                    TextButton(
+                        onClick = {
+                            selectedIncentive = null
+                            pendingDeleteIncentive = rule
+                        }
+                    ) { Text("মুছুন", color = AppColors.Danger) }
+                }
+            }
+        )
+    }
+
+    pendingDeleteIncentive?.let { rule ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteIncentive = null },
+            containerColor = AppColors.Surface,
+            title = { Text("ইনসেনটিভ নিয়ম মুছবেন?", fontWeight = FontWeight.Bold) },
+            text = { Text("\"${rule.title}\" স্থায়ীভাবে মুছে যাবে।") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        pendingDeleteIncentive = null
+                        onDeleteIncentive(rule.id)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.Danger)
+                ) { Text("মুছুন") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteIncentive = null }) { Text("না") }
             }
         )
     }
@@ -350,6 +435,18 @@ fun BrandDetailScreen(
                         Text("+ লিফটিং", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                     }
                     FilledTonalButton(
+                        onClick = { onOpenBrandStock(brand.id) },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = AppColors.SuccessSoft,
+                            contentColor = AppColors.Success
+                        )
+                    ) {
+                        Icon(Icons.Outlined.Inventory2, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("স্টক ($brandInStockCount)", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    FilledTonalButton(
                         onClick = { onAddActionForBrand(brand.id) },
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.filledTonalButtonColors(
@@ -425,22 +522,61 @@ fun BrandDetailScreen(
                     fontSize = 16.sp,
                     color = AppColors.TextPrimary
                 )
+                if (incentives.size > 1) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilterChip(
+                            selected = incentiveTypeFilter == null,
+                            onClick = { incentiveTypeFilter = null },
+                            label = { Text("সব (${incentives.size})", fontSize = 12.sp) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = AppColors.PrimarySoft,
+                                selectedLabelColor = AppColors.PrimaryDark
+                            ),
+                            border = null
+                        )
+                        IncentiveType.entries.forEach { t ->
+                            val count = incentives.count { it.type == t }
+                            if (count > 0) {
+                                FilterChip(
+                                    selected = incentiveTypeFilter == t,
+                                    onClick = { incentiveTypeFilter = t },
+                                    label = { Text("${t.labelBn} ($count)", fontSize = 12.sp) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = AppColors.PrimarySoft,
+                                        selectedLabelColor = AppColors.PrimaryDark
+                                    ),
+                                    border = null
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
-            if (incentives.isEmpty()) {
+            if (filteredIncentives.isEmpty()) {
                 item {
                     EmptyState(
-                        title = "এখনো কোনো ইনসেনটিভ যোগ হয়নি",
+                        title = if (incentives.isEmpty()) "এখনো কোনো ইনসেনটিভ যোগ হয়নি" else "এই ফিল্টারে কোনো নিয়ম নেই",
                         subtitle = "উপরের \"+ ইনসেনটিভ\" বোতাম চেপে এই ব্র্যান্ডের নিয়ম যোগ করুন"
                     )
                 }
             } else {
-                items(incentives, key = { it.id }) { rule ->
-                    FirozaCard {
+                items(filteredIncentives, key = { it.id }) { rule ->
+                    val autoTotal = state.autoEstimatedForRule(rule)
+                    FirozaCard(
+                        onClick = { selectedIncentive = rule },
+                        modifier = Modifier.testTag("brand_incentive_card_${rule.id}")
+                    ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(16.dp),
+                                .padding(14.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             BrandLogo(brand = brand, size = 46.dp)
@@ -457,12 +593,44 @@ fun BrandDetailScreen(
                                     fontSize = 13.sp,
                                     color = AppColors.TextSecondary
                                 )
+                                Text(
+                                    text = "অর্জন ${Fmt.qty(target.achievedQty)} × ${Fmt.taka(rule.amountPerUnit)} = ${Fmt.taka(autoTotal)}",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (autoTotal > 0.0) AppColors.Success else AppColors.TextSecondary
+                                )
                             }
-                            Text(
-                                text = Fmt.taka(rule.amountPerUnit),
-                                fontWeight = FontWeight.Bold,
-                                color = AppColors.TextPrimary
-                            )
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(
+                                    text = Fmt.taka(rule.amountPerUnit),
+                                    fontWeight = FontWeight.Bold,
+                                    color = AppColors.TextPrimary
+                                )
+                                Row {
+                                    IconButton(
+                                        onClick = { onEditIncentive(rule.id) },
+                                        modifier = Modifier.size(34.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Edit,
+                                            contentDescription = "এডিট",
+                                            tint = AppColors.TextSecondary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { pendingDeleteIncentive = rule },
+                                        modifier = Modifier.size(34.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Delete,
+                                            contentDescription = stringResource(R.string.cd_delete),
+                                            tint = AppColors.Danger,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -572,7 +740,7 @@ fun BrandDetailScreen(
                     )
                 }
                 items(dailySales.take(5), key = { "brand_daily_${it.id}" }) { dSale ->
-                    DailySaleCard(sale = dSale, onClick = onOpenDailySales)
+                    DailySaleCard(sale = dSale, onClick = { onEditDailySale(dSale.id) })
                 }
             }
 

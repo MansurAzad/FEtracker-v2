@@ -82,6 +82,54 @@ data class BrandTarget(
         get() = (targetQty - achievedQty).coerceAtLeast(0)
 }
 
+data class MonthlyTargetSnapshot(
+    val id: String,
+    val monthLabel: String,
+    val brandId: String,
+    val targetQty: Int = 0,
+    val achievedQty: Int = 0,
+    val targetAmount: Double = 0.0,
+    val achievedAmount: Double = 0.0,
+    val archivedAtMillis: Long = System.currentTimeMillis()
+) {
+    val progress: Float
+        get() = if (targetQty <= 0) 0f else (achievedQty.toFloat() / targetQty.toFloat()).coerceIn(0f, 1f)
+
+    val amountProgress: Float
+        get() = if (targetAmount <= 0.0) 0f else (achievedAmount / targetAmount).toFloat().coerceIn(0f, 1f)
+}
+
+@Serializable
+enum class StockStatus {
+    inStock,
+    sold,
+    damaged,
+    returned;
+
+    val labelBn: String
+        get() = when (this) {
+            inStock -> "স্টকে আছে"
+            sold -> "বিক্রি হয়েছে"
+            damaged -> "ক্ষতিগ্রস্ত"
+            returned -> "রিটার্নড"
+        }
+}
+
+data class StockItem(
+    val id: String,
+    val brandId: String,
+    val model: String,
+    val variant: String = "",
+    val imei: String = "",
+    val buyPrice: Double = 0.0,
+    val liftingId: String = "",
+    val status: StockStatus = StockStatus.inStock,
+    val soldSaleId: String = "",
+    val note: String = "",
+    val addedAtMillis: Long = System.currentTimeMillis(),
+    val soldAtMillis: Long? = null
+)
+
 data class BrandPolicyNote(
     val brandId: String,
     val note: String = "",
@@ -95,6 +143,29 @@ data class ShopProfile(
     val activeMonth: String = "চলতি মাস"
 )
 
+data class PinLockState(
+    val enabled: Boolean = false,
+    val failedAttempts: Int = 0,
+    val lockoutUntilMillis: Long = 0L
+) {
+    fun isLockedOut(nowMillis: Long = System.currentTimeMillis()): Boolean =
+        lockoutUntilMillis > nowMillis
+}
+
+enum class RestoreMode {
+    REPLACE,
+    MERGE
+}
+
+data class ImeiConflict(
+    val imei: String,
+    val sourceLabel: String,
+    val recordId: String,
+    val isInstallment: Boolean,
+    val isStockItem: Boolean,
+    val summary: String
+)
+
 data class IncentiveRule(
     val id: String,
     val brandId: String,
@@ -103,7 +174,10 @@ data class IncentiveRule(
     val amountPerUnit: Double = 0.0,
     val period: String = "",
     val policyNote: String = ""
-)
+) {
+    fun estimatedPayout(achievedQty: Int): Double =
+        (achievedQty.coerceAtLeast(0) * amountPerUnit).coerceAtLeast(0.0)
+}
 
 data class Claim(
     val id: String,
@@ -143,7 +217,8 @@ data class InstallmentSale(
     val note: String = "",
     val costPrice: Double = 0.0,
     val extraCost: Double = 0.0,
-    val liftingId: String = ""
+    val liftingId: String = "",
+    val syncedToTarget: Boolean = true
 ) {
     val totalPrice: Double
         get() = if (emiPrice > 0.0) emiPrice else cashPrice
@@ -230,7 +305,8 @@ data class DailySale(
     val note: String = "",
     val costPrice: Double = 0.0,
     val extraCost: Double = 0.0,
-    val liftingId: String = ""
+    val liftingId: String = "",
+    val syncedToTarget: Boolean = true
 ) {
     val hasCostData: Boolean
         get() = costPrice > 0.0
@@ -356,3 +432,197 @@ data class ScanHistoryRecord(
     val detailBn: String = "",
     val scannedAtMillis: Long = System.currentTimeMillis()
 )
+
+object ImeiConflictFinder {
+    fun findForSale(
+        imei: String,
+        dailySales: List<DailySale>,
+        installmentSales: List<InstallmentSale>,
+        stockItems: List<StockItem>,
+        excludeSaleId: String? = null
+    ): ImeiConflict? {
+        val clean = imei.trim()
+        if (clean.isEmpty()) return null
+        val dupDaily = dailySales.firstOrNull {
+            it.id != excludeSaleId && it.imei.trim().equals(clean, ignoreCase = true)
+        }
+        if (dupDaily != null) {
+            val buyer = dupDaily.customerName.ifBlank { "অজ্ঞাত ক্রেতা" }
+            return ImeiConflict(
+                imei = clean,
+                sourceLabel = "দৈনিক বিক্রি",
+                recordId = dupDaily.id,
+                isInstallment = false,
+                isStockItem = false,
+                summary = "এই IMEI ইতিমধ্যেই দৈনিক বিক্রিতে (${dupDaily.model} • $buyer) রেকর্ড আছে।"
+            )
+        }
+        val dupEmi = installmentSales.firstOrNull {
+            it.id != excludeSaleId && it.imei.trim().equals(clean, ignoreCase = true)
+        }
+        if (dupEmi != null) {
+            val buyer = dupEmi.customerName.ifBlank { "অজ্ঞাত ক্রেতা" }
+            return ImeiConflict(
+                imei = clean,
+                sourceLabel = "কিস্তি বিক্রি",
+                recordId = dupEmi.id,
+                isInstallment = true,
+                isStockItem = false,
+                summary = "এই IMEI ইতিমধ্যেই কিস্তি বিক্রিতে (${dupEmi.model} • $buyer) রেকর্ড আছে।"
+            )
+        }
+        val soldStock = stockItems.firstOrNull {
+            it.imei.trim().equals(clean, ignoreCase = true) &&
+                it.status == StockStatus.sold &&
+                it.soldSaleId.isNotBlank() &&
+                it.soldSaleId != excludeSaleId
+        }
+        if (soldStock != null) {
+            return ImeiConflict(
+                imei = clean,
+                sourceLabel = "স্টক (বিক্রি সম্পন্ন)",
+                recordId = soldStock.id,
+                isInstallment = false,
+                isStockItem = true,
+                summary = "এই IMEI স্টকে আগে থেকেই 'বিক্রি হয়েছে' অবস্থায় আছে (${soldStock.model})।"
+            )
+        }
+        return null
+    }
+
+    fun findForStock(
+        imei: String,
+        stockItems: List<StockItem>,
+        dailySales: List<DailySale>,
+        installmentSales: List<InstallmentSale>,
+        excludeStockId: String? = null
+    ): ImeiConflict? {
+        val clean = imei.trim()
+        if (clean.isEmpty()) return null
+        val existingStock = stockItems.firstOrNull {
+            it.id != excludeStockId && it.imei.trim().equals(clean, ignoreCase = true)
+        }
+        if (existingStock != null) {
+            return ImeiConflict(
+                imei = clean,
+                sourceLabel = "স্টক ইনভেন্টরি (${existingStock.status.labelBn})",
+                recordId = existingStock.id,
+                isInstallment = false,
+                isStockItem = true,
+                summary = "এই IMEI ইতিমধ্যেই স্টকে (${existingStock.model} • ${existingStock.status.labelBn}) যুক্ত আছে।"
+            )
+        }
+        return findForSale(
+            imei = clean,
+            dailySales = dailySales,
+            installmentSales = installmentSales,
+            stockItems = emptyList(),
+            excludeSaleId = null
+        )
+    }
+
+    fun isValidLuhn15(imei: String): Boolean {
+        val clean = imei.trim()
+        if (clean.length != 15 || !clean.all(Char::isDigit)) return false
+        if (clean.toSet().size == 1) return false
+        var sum = 0
+        var doubleNext = false
+        for (i in clean.length - 1 downTo 0) {
+            var d = clean[i] - '0'
+            if (doubleNext) {
+                d *= 2
+                if (d > 9) d -= 9
+            }
+            sum += d
+            doubleNext = !doubleNext
+        }
+        return sum % 10 == 0
+    }
+
+    fun validateImeiFormat(imei: String, requireNonBlank: Boolean = false): String? {
+        val clean = imei.trim()
+        if (clean.isEmpty()) {
+            return if (requireNonBlank) "IMEI নম্বর দিন" else null
+        }
+        if (!clean.all(Char::isDigit)) {
+            return "IMEI শুধু সংখ্যা হতে হবে"
+        }
+        if (clean.length != 15) {
+            return "IMEI ঠিক ১৫ ডিজিটের হতে হবে (এখন ${clean.length} ডিজিট)"
+        }
+        if (clean.toSet().size == 1) {
+            return "ভুয়া / ডামি IMEI অনুমোদিত নয়"
+        }
+        if (!isValidLuhn15(clean)) {
+            return "IMEI চেক ডিজিট (Luhn) সঠিক নয়"
+        }
+        return null
+    }
+
+    fun findMatchingInStockItem(imei: String, stockItems: List<StockItem>): StockItem? {
+        val clean = imei.trim()
+        if (clean.isEmpty()) return null
+        return stockItems.firstOrNull {
+            it.status == StockStatus.inStock && it.imei.trim().equals(clean, ignoreCase = true)
+        }
+    }
+
+    fun findBatchDuplicates(imeis: List<String>): Set<String> {
+        val counts = mutableMapOf<String, Int>()
+        imeis.forEach { raw ->
+            val key = raw.trim().lowercase()
+            if (key.isNotEmpty()) {
+                counts[key] = (counts[key] ?: 0) + 1
+            }
+        }
+        return counts.filterValues { it > 1 }.keys
+    }
+
+    fun findStockBatchConflicts(
+        draftImeis: List<String>,
+        stockItems: List<StockItem>,
+        dailySales: List<DailySale>,
+        installmentSales: List<InstallmentSale>
+    ): Map<String, String> {
+        val duplicates = findBatchDuplicates(draftImeis)
+        val result = mutableMapOf<String, String>()
+        draftImeis.forEach { raw ->
+            val clean = raw.trim()
+            if (clean.isEmpty()) return@forEach
+            val key = clean.lowercase()
+            if (key in duplicates) {
+                result[key] = "একই ব্যাচে এই IMEI একাধিকবার যুক্ত হয়েছে"
+            } else {
+                val dbConflict = findForStock(clean, stockItems, dailySales, installmentSales)
+                if (dbConflict != null) {
+                    result[key] = dbConflict.summary
+                }
+            }
+        }
+        return result
+    }
+
+    fun findSaleBatchConflicts(
+        draftImeis: List<String>,
+        dailySales: List<DailySale>,
+        installmentSales: List<InstallmentSale>,
+        stockItems: List<StockItem>
+    ): Map<String, String> {
+        val duplicates = findBatchDuplicates(draftImeis)
+        val result = mutableMapOf<String, String>()
+        draftImeis.forEach { raw ->
+            val clean = raw.trim()
+            if (clean.isEmpty()) return@forEach
+            val key = clean.lowercase()
+            if (key in duplicates) {
+                result[key] = "একই বিক্রির তালিকায় এই IMEI একাধিকবার আছে"
+            } else {
+                val dbConflict = findForSale(clean, dailySales, installmentSales, stockItems)
+                if (dbConflict != null) {
+                    result[key] = dbConflict.summary
+                }
+            }
+        }
+        return result
+    }
+}

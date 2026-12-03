@@ -20,22 +20,24 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Clear
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FilterAlt
 import androidx.compose.material.icons.outlined.Paid
 import androidx.compose.material.icons.outlined.PendingActions
 import androidx.compose.material.icons.outlined.ReceiptLong
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -103,12 +105,19 @@ fun ClaimsScreen(
         )
     }
     var selectedBrandId by remember { mutableStateOf<String?>(null) }
+    var searchQuery by remember { mutableStateOf("") }
     var deleteConfirmClaim by remember { mutableStateOf<Claim?>(null) }
 
-    val filteredClaims = remember(state.claims, filter, selectedBrandId) {
+    val filteredClaims = remember(state.claims, filter, selectedBrandId, searchQuery) {
+        val needle = searchQuery.trim().lowercase()
         state.claims.filter { claim ->
-            (filter.status == null || claim.status == filter.status) &&
-                (selectedBrandId == null || claim.brandId == selectedBrandId)
+            val matchesStatus = filter.status == null || claim.status == filter.status
+            val matchesBrand = selectedBrandId == null || claim.brandId == selectedBrandId
+            val matchesQuery = needle.isEmpty() ||
+                claim.title.lowercase().contains(needle) ||
+                claim.status.labelBn.lowercase().contains(needle) ||
+                brandById(claim.brandId).name.lowercase().contains(needle)
+            matchesStatus && matchesBrand && matchesQuery
         }
     }
 
@@ -207,6 +216,27 @@ fun ClaimsScreen(
                         onClick = { filter = ClaimFilter.PAID }
                     )
                 }
+            }
+
+            item {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text("ক্লেইমের নাম, ব্র্যান্ড বা স্ট্যাটাস খুঁজুন", fontSize = 13.5.sp) },
+                    leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { searchQuery = "" }) {
+                                Icon(Icons.Outlined.Clear, contentDescription = "খোঁজ মুছুন")
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("claims_search_input")
+                )
             }
 
             item {
@@ -334,34 +364,36 @@ fun ClaimsScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    if (claim.status == ClaimStatus.pending) {
-                                        FilledTonalButton(
-                                            onClick = { onChangeStatus(claim.id, ClaimStatus.approved) },
-                                            shape = RoundedCornerShape(10.dp),
-                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                            colors = ButtonDefaults.filledTonalButtonColors(
-                                                containerColor = AppColors.InfoSoft,
-                                                contentColor = AppColors.Info
+                                Row(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    ClaimStatus.entries.forEach { targetStatus ->
+                                        val selected = claim.status == targetStatus
+                                        val chipColor = claimStatusColor(targetStatus)
+                                        FilterChip(
+                                            selected = selected,
+                                            onClick = {
+                                                if (!selected) {
+                                                    onChangeStatus(claim.id, targetStatus)
+                                                }
+                                            },
+                                            label = {
+                                                Text(
+                                                    text = targetStatus.labelBn,
+                                                    fontSize = 11.5.sp,
+                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                                )
+                                            },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = chipColor.copy(alpha = 0.16f),
+                                                selectedLabelColor = chipColor
                                             ),
-                                            modifier = Modifier.height(36.dp)
-                                        ) {
-                                            Text("অনুমোদন করুন", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                        }
-                                    }
-                                    if (claim.status != ClaimStatus.paid) {
-                                        FilledTonalButton(
-                                            onClick = { onChangeStatus(claim.id, ClaimStatus.paid) },
-                                            shape = RoundedCornerShape(10.dp),
-                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                            colors = ButtonDefaults.filledTonalButtonColors(
-                                                containerColor = AppColors.SuccessSoft,
-                                                contentColor = AppColors.Success
-                                            ),
-                                            modifier = Modifier.height(36.dp)
-                                        ) {
-                                            Text("পরিশোধিত", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                        }
+                                            border = null,
+                                            modifier = Modifier.testTag("claim_status_${claim.id}_${targetStatus.name}")
+                                        )
                                     }
                                 }
 

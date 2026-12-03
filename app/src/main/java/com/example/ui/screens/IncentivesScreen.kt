@@ -19,11 +19,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Calculate
+import androidx.compose.material.icons.outlined.Clear
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FilterAlt
 import androidx.compose.material.icons.outlined.ReceiptLong
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -34,6 +37,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -85,18 +89,28 @@ fun IncentivesScreen(
 ) {
     var filter by remember { mutableStateOf(IncentiveFilter.ALL) }
     var selectedBrandId by remember { mutableStateOf<String?>(null) }
+    var searchQuery by remember { mutableStateOf("") }
     var selectedRule by remember { mutableStateOf<IncentiveRule?>(null) }
     var deleteConfirmRule by remember { mutableStateOf<IncentiveRule?>(null) }
 
-    val filtered = remember(state.incentives, filter, selectedBrandId) {
+    val filtered = remember(state.incentives, filter, selectedBrandId, searchQuery) {
+        val needle = searchQuery.trim().lowercase()
         state.incentives.filter { rule ->
-            (filter.type == null || rule.type == filter.type) &&
-                (selectedBrandId == null || rule.brandId == selectedBrandId)
+            val matchesType = filter.type == null || rule.type == filter.type
+            val matchesBrand = selectedBrandId == null || rule.brandId == selectedBrandId
+            val matchesQuery = needle.isEmpty() ||
+                rule.title.lowercase().contains(needle) ||
+                rule.policyNote.lowercase().contains(needle) ||
+                rule.period.lowercase().contains(needle) ||
+                brandById(rule.brandId).name.lowercase().contains(needle)
+            matchesType && matchesBrand && matchesQuery
         }
     }
 
     selectedRule?.let { rule ->
         val brand = brandById(rule.brandId)
+        val achieved = state.targetForBrand(rule.brandId).achievedQty
+        val autoEstimated = state.autoEstimatedForRule(rule)
         AlertDialog(
             onDismissRequest = { selectedRule = null },
             containerColor = AppColors.Surface,
@@ -106,6 +120,19 @@ fun IncentivesScreen(
                     Text("ব্র্যান্ড: ${brand.name}", fontWeight = FontWeight.SemiBold)
                     Text("ধরন: ${rule.type.labelBn} (${rule.type.labelEn})")
                     Text("প্রতি ইউনিট: ${Fmt.taka(rule.amountPerUnit)}")
+                    Text("চলতি ব্র্যান্ড অর্জন: ${Fmt.qty(achieved)} পিস")
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = AppColors.SuccessSoft
+                    ) {
+                        Text(
+                            text = "অটো হিসাবকৃত মোট প্রাপ্য: ${Fmt.taka(autoEstimated)}",
+                            fontWeight = FontWeight.Bold,
+                            color = AppColors.Success,
+                            fontSize = 13.5.sp,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
                     if (rule.period.isNotBlank()) Text("সময়কাল: ${rule.period}")
                     if (rule.policyNote.isNotBlank()) {
                         Spacer(modifier = Modifier.height(4.dp))
@@ -219,6 +246,72 @@ fun IncentivesScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 88.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            if (state.incentives.isNotEmpty()) {
+                item {
+                    FirozaCard(
+                        containerColor = AppColors.SuccessSoft,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("incentives_auto_summary_card")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.AutoAwesome,
+                                contentDescription = null,
+                                tint = AppColors.Success,
+                                modifier = Modifier.size(28.dp)
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "চলতি অর্জনে অটো হিসাবকৃত সম্ভাব্য ইনসেনটিভ",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp,
+                                    color = AppColors.TextPrimary
+                                )
+                                Text(
+                                    text = "${state.incentives.size} টি নিয়মে ব্র্যান্ড অনুযায়ী প্রতি ইউনিট × অর্জন",
+                                    fontSize = 11.5.sp,
+                                    color = AppColors.TextSecondary
+                                )
+                            }
+                            Text(
+                                text = Fmt.taka(state.totalAutoEstimatedIncentive),
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 18.sp,
+                                color = AppColors.Success
+                            )
+                        }
+                    }
+                }
+            }
+
+            item {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text("নিয়মের নাম, ব্র্যান্ড বা সময়কাল খুঁজুন", fontSize = 13.5.sp) },
+                    leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { searchQuery = "" }) {
+                                Icon(Icons.Outlined.Clear, contentDescription = "খোঁজ মুছুন")
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("incentives_search_input")
+                )
+            }
+
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(
@@ -283,14 +376,19 @@ fun IncentivesScreen(
                 item {
                     EmptyState(
                         title = "এই ফিল্টারে কোনো ইনসেনটিভ নেই",
-                        subtitle = "অন্য ধরন বা ব্র্যান্ড বেছে দেখুন",
+                        subtitle = "অন্য ধরন, ব্র্যান্ড বা সার্চ শব্দ বেছে দেখুন",
                         icon = Icons.Outlined.FilterAlt
                     )
                 }
             } else {
                 items(filtered, key = { it.id }) { rule ->
                     val brand = brandById(rule.brandId)
-                    FirozaCard(onClick = { selectedRule = rule }) {
+                    val achievedQty = state.targetForBrand(rule.brandId).achievedQty
+                    val estimatedTotal = state.autoEstimatedForRule(rule)
+                    FirozaCard(
+                        onClick = { selectedRule = rule },
+                        modifier = Modifier.testTag("incentive_rule_card_${rule.id}")
+                    ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -317,13 +415,28 @@ fun IncentivesScreen(
                                     color = AppColors.PrimarySoft
                                 ) {
                                     Text(
-                                        text = Fmt.taka(rule.amountPerUnit),
+                                        text = "${Fmt.taka(rule.amountPerUnit)}/পিস",
                                         color = AppColors.PrimaryDark,
                                         fontWeight = FontWeight.Bold,
-                                        fontSize = 13.sp,
+                                        fontSize = 12.5.sp,
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                     )
                                 }
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (estimatedTotal > 0.0) AppColors.SuccessSoft else AppColors.Background
+                            ) {
+                                Text(
+                                    text = "অর্জন ${Fmt.qty(achievedQty)} পিস × ${Fmt.taka(rule.amountPerUnit)} = অটো প্রাপ্য ${Fmt.taka(estimatedTotal)}",
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (estimatedTotal > 0.0) AppColors.Success else AppColors.TextSecondary,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
                             }
                             if (rule.policyNote.isNotBlank()) {
                                 Spacer(modifier = Modifier.height(6.dp))

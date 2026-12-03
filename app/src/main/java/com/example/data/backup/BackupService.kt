@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.core.content.FileProvider
 import com.example.core.utils.Fmt
+import com.example.core.utils.SecurityUtils
 import com.example.data.local.AppDatabase
 import com.example.data.model.BrandPolicyNote
 import com.example.data.model.BrandTarget
@@ -16,11 +17,15 @@ import com.example.data.model.IncentiveType
 import com.example.data.model.InstallmentSale
 import com.example.data.model.LiftingBatch
 import com.example.data.model.LiftingStatus
+import com.example.data.model.MonthlyTargetSnapshot
 import com.example.data.model.OfferAction
 import com.example.data.model.OfferActionCategory
 import com.example.data.model.OfferActionStatus
 import com.example.data.model.ScanHistoryRecord
 import com.example.data.model.SettlementReceipt
+import com.example.data.model.ShopProfile
+import com.example.data.model.StockItem
+import com.example.data.model.StockStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -38,6 +43,42 @@ data class BrandTargetDto(
     val targetAmount: Double = 0.0,
     val achievedAmount: Double = 0.0,
     val month: String = ""
+)
+
+@Serializable
+data class MonthlyTargetSnapshotDto(
+    val id: String,
+    val monthLabel: String,
+    val brandId: String,
+    val targetQty: Int = 0,
+    val achievedQty: Int = 0,
+    val targetAmount: Double = 0.0,
+    val achievedAmount: Double = 0.0,
+    val archivedAtMillis: Long = 0L
+)
+
+@Serializable
+data class StockItemDto(
+    val id: String,
+    val brandId: String,
+    val model: String = "",
+    val variant: String = "",
+    val imei: String = "",
+    val buyPrice: Double = 0.0,
+    val liftingId: String = "",
+    val status: String = StockStatus.inStock.name,
+    val soldSaleId: String = "",
+    val note: String = "",
+    val addedAtMillis: Long = 0L,
+    val soldAtMillis: Long? = null
+)
+
+@Serializable
+data class ShopProfileDto(
+    val shopName: String = "Firoza Enterprise",
+    val ownerName: String = "",
+    val shopPhone: String = "",
+    val activeMonth: String = "চলতি মাস"
 )
 
 @Serializable
@@ -84,7 +125,8 @@ data class DailySaleDto(
     val note: String = "",
     val costPrice: Double = 0.0,
     val extraCost: Double = 0.0,
-    val liftingId: String = ""
+    val liftingId: String = "",
+    val syncedToTarget: Boolean = true
 )
 
 @Serializable
@@ -118,7 +160,8 @@ data class InstallmentSaleDto(
     val note: String = "",
     val costPrice: Double = 0.0,
     val extraCost: Double = 0.0,
-    val liftingId: String = ""
+    val liftingId: String = "",
+    val syncedToTarget: Boolean = true
 )
 
 @Serializable
@@ -185,7 +228,18 @@ data class BackupDataDto(
     val dailySales: List<DailySaleDto>? = null,
     val scanHistory: List<ScanHistoryDto>? = null,
     val liftingBatches: List<LiftingBatchDto>? = null,
-    val offerActions: List<OfferActionDto>? = null
+    val offerActions: List<OfferActionDto>? = null,
+    val monthlyTargets: List<MonthlyTargetSnapshotDto>? = null,
+    val stockItems: List<StockItemDto>? = null,
+    val shopProfile: ShopProfileDto? = null,
+    val customers: List<CustomerProfileDto>? = null,
+    val staffMembers: List<StaffMemberDto>? = null,
+    val policyDocuments: List<PolicyDocumentDto>? = null,
+    val bankReconciliations: List<BankReconciliationDto>? = null,
+    val reminders: List<ReminderItemDto>? = null,
+    val auditLogs: List<AuditLogDto>? = null,
+    val cashBookEntries: List<CashBookEntryDto>? = null,
+    val appPreferences: AppPreferencesDto? = null
 )
 
 @Serializable
@@ -195,6 +249,7 @@ data class BackupEnvelopeDto(
     val appVersion: String? = null,
     val exportedAt: String? = null,
     val counts: Map<String, Int>? = null,
+    val checksum: String? = null,
     val data: BackupDataDto? = null
 )
 
@@ -208,12 +263,25 @@ data class ParsedBackup(
     val scanHistory: List<ScanHistoryRecord>,
     val liftingBatches: List<LiftingBatch>,
     val offerActions: List<OfferAction>,
-    val totalRecords: Int
+    val monthlyTargets: List<MonthlyTargetSnapshot> = emptyList(),
+    val stockItems: List<StockItem> = emptyList(),
+    val shopProfile: ShopProfile? = null,
+    val customers: List<com.example.data.model.CustomerProfile> = emptyList(),
+    val staffMembers: List<com.example.data.model.StaffMember> = emptyList(),
+    val policyDocuments: List<com.example.data.model.PolicyDocument> = emptyList(),
+    val bankReconciliations: List<com.example.data.model.BankReconciliationEntry> = emptyList(),
+    val reminders: List<com.example.data.model.ReminderItem> = emptyList(),
+    val auditLogs: List<com.example.data.model.AuditLogEntry> = emptyList(),
+    val cashBookEntries: List<com.example.data.model.CashBookEntry> = emptyList(),
+    val appPreferences: com.example.data.model.AppPreferences? = null,
+    val totalRecords: Int,
+    val wasEncrypted: Boolean = false
 )
 
 object BackupService {
     const val APP_ID = "firoza_incentive_tracker"
-    const val BACKUP_FORMAT_VERSION = 1
+    const val BACKUP_FORMAT_VERSION = 3
+    private const val AUTO_LATEST_FILE = "auto_latest_backup.json"
 
     private val jsonCodec = Json {
         prettyPrint = true
@@ -221,14 +289,23 @@ object BackupService {
         encodeDefaults = true
     }
 
+    private val canonicalCodec = Json {
+        prettyPrint = false
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
+
     private fun stamp(): String =
-        LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmm"))
+        LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"))
 
     private fun backupDir(context: Context): File {
         val dir = File(context.filesDir, "backups")
         if (!dir.exists()) dir.mkdirs()
         return dir
     }
+
+    fun computeDataChecksum(data: BackupDataDto): String =
+        SecurityUtils.sha256Hex(canonicalCodec.encodeToString(data))
 
     fun buildBackupEnvelope(
         targets: List<BrandTarget>,
@@ -240,6 +317,17 @@ object BackupService {
         scanHistory: List<ScanHistoryRecord> = emptyList(),
         liftingBatches: List<LiftingBatch> = emptyList(),
         offerActions: List<OfferAction> = emptyList(),
+        monthlyTargets: List<MonthlyTargetSnapshot> = emptyList(),
+        stockItems: List<StockItem> = emptyList(),
+        shopProfile: ShopProfile? = null,
+        customers: List<com.example.data.model.CustomerProfile> = emptyList(),
+        staffMembers: List<com.example.data.model.StaffMember> = emptyList(),
+        policyDocuments: List<com.example.data.model.PolicyDocument> = emptyList(),
+        bankReconciliations: List<com.example.data.model.BankReconciliationEntry> = emptyList(),
+        reminders: List<com.example.data.model.ReminderItem> = emptyList(),
+        auditLogs: List<com.example.data.model.AuditLogEntry> = emptyList(),
+        cashBookEntries: List<com.example.data.model.CashBookEntry> = emptyList(),
+        appPreferences: com.example.data.model.AppPreferences? = null,
         appVersion: String
     ): BackupEnvelopeDto {
         val data = BackupDataDto(
@@ -304,7 +392,8 @@ object BackupService {
                     note = s.note,
                     costPrice = s.costPrice,
                     extraCost = s.extraCost,
-                    liftingId = s.liftingId
+                    liftingId = s.liftingId,
+                    syncedToTarget = s.syncedToTarget
                 )
             },
             policyNotes = policyNotes.map {
@@ -330,7 +419,8 @@ object BackupService {
                     note = d.note,
                     costPrice = d.costPrice,
                     extraCost = d.extraCost,
-                    liftingId = d.liftingId
+                    liftingId = d.liftingId,
+                    syncedToTarget = d.syncedToTarget
                 )
             },
             scanHistory = scanHistory.map { s ->
@@ -386,7 +476,51 @@ object BackupService {
                     status = a.status.name,
                     whatHappenedNote = a.whatHappenedNote
                 )
-            }
+            },
+            monthlyTargets = monthlyTargets.map { m ->
+                MonthlyTargetSnapshotDto(
+                    id = m.id,
+                    monthLabel = m.monthLabel,
+                    brandId = m.brandId,
+                    targetQty = m.targetQty,
+                    achievedQty = m.achievedQty,
+                    targetAmount = m.targetAmount,
+                    achievedAmount = m.achievedAmount,
+                    archivedAtMillis = m.archivedAtMillis
+                )
+            },
+            stockItems = stockItems.map { st ->
+                StockItemDto(
+                    id = st.id,
+                    brandId = st.brandId,
+                    model = st.model,
+                    variant = st.variant,
+                    imei = st.imei,
+                    buyPrice = st.buyPrice,
+                    liftingId = st.liftingId,
+                    status = st.status.name,
+                    soldSaleId = st.soldSaleId,
+                    note = st.note,
+                    addedAtMillis = st.addedAtMillis,
+                    soldAtMillis = st.soldAtMillis
+                )
+            },
+            shopProfile = shopProfile?.let {
+                ShopProfileDto(
+                    shopName = it.shopName,
+                    ownerName = it.ownerName,
+                    shopPhone = it.shopPhone,
+                    activeMonth = it.activeMonth
+                )
+            },
+            customers = customers.map { it.toDto() },
+            staffMembers = staffMembers.map { it.toDto() },
+            policyDocuments = policyDocuments.map { it.toDto() },
+            bankReconciliations = bankReconciliations.map { it.toDto() },
+            reminders = reminders.map { it.toDto() },
+            auditLogs = auditLogs.map { it.toDto() },
+            cashBookEntries = cashBookEntries.map { it.toDto() },
+            appPreferences = appPreferences?.toDto()
         )
 
         val counts = mapOf(
@@ -398,7 +532,16 @@ object BackupService {
             "dailySales" to dailySales.size,
             "scanHistory" to scanHistory.size,
             "liftingBatches" to liftingBatches.size,
-            "offerActions" to offerActions.size
+            "offerActions" to offerActions.size,
+            "monthlyTargets" to monthlyTargets.size,
+            "stockItems" to stockItems.size,
+            "customers" to customers.size,
+            "staffMembers" to staffMembers.size,
+            "policyDocuments" to policyDocuments.size,
+            "bankReconciliations" to bankReconciliations.size,
+            "reminders" to reminders.size,
+            "auditLogs" to auditLogs.size,
+            "cashBookEntries" to cashBookEntries.size
         )
 
         return BackupEnvelopeDto(
@@ -407,11 +550,22 @@ object BackupService {
             appVersion = appVersion,
             exportedAt = Fmt.dateIso(System.currentTimeMillis()),
             counts = counts,
+            checksum = computeDataChecksum(data),
             data = data
         )
     }
 
-    fun parseAndValidateBackup(rawJson: String): Result<ParsedBackup> = runCatching {
+    fun parseBackupText(rawText: String, password: String? = null): Result<ParsedBackup> = runCatching {
+        val isEncrypted = SecurityUtils.isEncryptedBackup(rawText)
+        val plainJson = if (isEncrypted) {
+            SecurityUtils.decryptBackupJson(rawText, password.orEmpty()).getOrThrow()
+        } else {
+            rawText
+        }
+        parseAndValidateBackup(plainJson, wasEncrypted = isEncrypted).getOrThrow()
+    }
+
+    fun parseAndValidateBackup(rawJson: String, wasEncrypted: Boolean = false): Result<ParsedBackup> = runCatching {
         val envelope = jsonCodec.decodeFromString<BackupEnvelopeDto>(rawJson)
         if (envelope.app != APP_ID) {
             throw IllegalArgumentException("এটি এই অ্যাপের ব্যাকআপ ফাইল নয়।")
@@ -422,6 +576,13 @@ object BackupService {
         }
         val data = envelope.data
             ?: throw IllegalArgumentException("ব্যাকআপ ফাইলে ডেটা পাওয়া যায়নি।")
+
+        if (!envelope.checksum.isNullOrBlank()) {
+            val expected = computeDataChecksum(data)
+            if (!expected.equals(envelope.checksum, ignoreCase = true)) {
+                throw IllegalArgumentException("ব্যাকআপ ফাইলের নিরাপত্তা চেকসাম (Checksum) মেলেনি — ফাইলটি ক্ষতিগ্রস্ত বা পরিবর্তিত।")
+            }
+        }
 
         val targetsDto = data.targets
             ?: throw IllegalArgumentException("ব্যাকআপ ফাইলে \"targets\" অংশটি নেই বা নষ্ট।")
@@ -436,6 +597,8 @@ object BackupService {
         val scanDto = data.scanHistory.orEmpty()
         val liftingDto = data.liftingBatches.orEmpty()
         val actionDto = data.offerActions.orEmpty()
+        val monthlyDto = data.monthlyTargets.orEmpty()
+        val stockDto = data.stockItems.orEmpty()
 
         val targets = targetsDto.map {
             BrandTarget(
@@ -500,7 +663,8 @@ object BackupService {
                 note = s.note,
                 costPrice = s.costPrice,
                 extraCost = s.extraCost,
-                liftingId = s.liftingId
+                liftingId = s.liftingId,
+                syncedToTarget = s.syncedToTarget
             )
         }
         val policyNotes = notesDto.map {
@@ -526,7 +690,8 @@ object BackupService {
                 note = d.note,
                 costPrice = d.costPrice,
                 extraCost = d.extraCost,
-                liftingId = d.liftingId
+                liftingId = d.liftingId,
+                syncedToTarget = d.syncedToTarget
             )
         }
 
@@ -589,8 +754,59 @@ object BackupService {
             )
         }
 
+        val monthlyTargets = monthlyDto.map { m ->
+            MonthlyTargetSnapshot(
+                id = m.id,
+                monthLabel = m.monthLabel,
+                brandId = m.brandId,
+                targetQty = m.targetQty,
+                achievedQty = m.achievedQty,
+                targetAmount = m.targetAmount,
+                achievedAmount = m.achievedAmount,
+                archivedAtMillis = m.archivedAtMillis
+            )
+        }
+
+        val stockItems = stockDto.map { st ->
+            StockItem(
+                id = st.id,
+                brandId = st.brandId,
+                model = st.model,
+                variant = st.variant,
+                imei = st.imei,
+                buyPrice = st.buyPrice,
+                liftingId = st.liftingId,
+                status = StockStatus.entries.firstOrNull { s -> s.name == st.status } ?: StockStatus.inStock,
+                soldSaleId = st.soldSaleId,
+                note = st.note,
+                addedAtMillis = st.addedAtMillis,
+                soldAtMillis = st.soldAtMillis
+            )
+        }
+
+        val profile = data.shopProfile?.let {
+            ShopProfile(
+                shopName = it.shopName.ifBlank { "Firoza Enterprise" },
+                ownerName = it.ownerName,
+                shopPhone = it.shopPhone,
+                activeMonth = it.activeMonth.ifBlank { "চলতি মাস" }
+            )
+        }
+
+        val customers = data.customers.orEmpty().map { it.toDomain() }
+        val staffMembers = data.staffMembers.orEmpty().map { it.toDomain() }
+        val policyDocuments = data.policyDocuments.orEmpty().map { it.toDomain() }
+        val bankReconciliations = data.bankReconciliations.orEmpty().map { it.toDomain() }
+        val reminders = data.reminders.orEmpty().map { it.toDomain() }
+        val auditLogs = data.auditLogs.orEmpty().map { it.toDomain() }
+        val cashBookEntries = data.cashBookEntries.orEmpty().map { it.toDomain() }
+        val appPreferences = data.appPreferences?.toDomain()
+
         val total = targets.size + incentives.size + claims.size + sales.size +
-            policyNotes.size + dailySales.size + scanHistory.size + liftingBatches.size + offerActions.size
+            policyNotes.size + dailySales.size + scanHistory.size + liftingBatches.size +
+            offerActions.size + monthlyTargets.size + stockItems.size +
+            customers.size + staffMembers.size + policyDocuments.size +
+            bankReconciliations.size + reminders.size + cashBookEntries.size
         ParsedBackup(
             targets = targets,
             incentives = incentives,
@@ -601,7 +817,19 @@ object BackupService {
             scanHistory = scanHistory,
             liftingBatches = liftingBatches,
             offerActions = offerActions,
-            totalRecords = total
+            monthlyTargets = monthlyTargets,
+            stockItems = stockItems,
+            shopProfile = profile,
+            customers = customers,
+            staffMembers = staffMembers,
+            policyDocuments = policyDocuments,
+            bankReconciliations = bankReconciliations,
+            reminders = reminders,
+            auditLogs = auditLogs,
+            cashBookEntries = cashBookEntries,
+            appPreferences = appPreferences,
+            totalRecords = total,
+            wasEncrypted = wasEncrypted
         )
     }
 
@@ -616,6 +844,74 @@ object BackupService {
         scanHistory: List<ScanHistoryRecord> = emptyList(),
         liftingBatches: List<LiftingBatch> = emptyList(),
         offerActions: List<OfferAction> = emptyList(),
+        monthlyTargets: List<MonthlyTargetSnapshot> = emptyList(),
+        stockItems: List<StockItem> = emptyList(),
+        shopProfile: ShopProfile? = null,
+        customers: List<com.example.data.model.CustomerProfile> = emptyList(),
+        staffMembers: List<com.example.data.model.StaffMember> = emptyList(),
+        policyDocuments: List<com.example.data.model.PolicyDocument> = emptyList(),
+        bankReconciliations: List<com.example.data.model.BankReconciliationEntry> = emptyList(),
+        reminders: List<com.example.data.model.ReminderItem> = emptyList(),
+        auditLogs: List<com.example.data.model.AuditLogEntry> = emptyList(),
+        cashBookEntries: List<com.example.data.model.CashBookEntry> = emptyList(),
+        appPreferences: com.example.data.model.AppPreferences? = null,
+        appVersion: String,
+        password: String? = null
+    ): File = withContext(Dispatchers.IO) {
+        val envelope = buildBackupEnvelope(
+            targets = targets,
+            incentives = incentives,
+            claims = claims,
+            sales = sales,
+            policyNotes = policyNotes,
+            dailySales = dailySales,
+            scanHistory = scanHistory,
+            liftingBatches = liftingBatches,
+            offerActions = offerActions,
+            monthlyTargets = monthlyTargets,
+            stockItems = stockItems,
+            shopProfile = shopProfile,
+            customers = customers,
+            staffMembers = staffMembers,
+            policyDocuments = policyDocuments,
+            bankReconciliations = bankReconciliations,
+            reminders = reminders,
+            auditLogs = auditLogs,
+            cashBookEntries = cashBookEntries,
+            appPreferences = appPreferences,
+            appVersion = appVersion
+        )
+        val plain = jsonCodec.encodeToString(envelope)
+        val isEnc = !password.isNullOrBlank()
+        val finalContent = if (isEnc) SecurityUtils.encryptBackupJson(plain, password!!) else plain
+        val prefix = if (isEnc) "firoza_secure_backup" else "firoza_backup"
+        val file = File(backupDir(context), "${prefix}_${stamp()}.json")
+        file.writeText(finalContent, Charsets.UTF_8)
+        file
+    }
+
+    suspend fun createSyncPackageFile(
+        context: Context,
+        targets: List<BrandTarget>,
+        incentives: List<IncentiveRule>,
+        claims: List<Claim>,
+        sales: List<InstallmentSale>,
+        policyNotes: List<BrandPolicyNote>,
+        dailySales: List<DailySale>,
+        scanHistory: List<ScanHistoryRecord> = emptyList(),
+        liftingBatches: List<LiftingBatch> = emptyList(),
+        offerActions: List<OfferAction> = emptyList(),
+        monthlyTargets: List<MonthlyTargetSnapshot> = emptyList(),
+        stockItems: List<StockItem> = emptyList(),
+        shopProfile: ShopProfile? = null,
+        customers: List<com.example.data.model.CustomerProfile> = emptyList(),
+        staffMembers: List<com.example.data.model.StaffMember> = emptyList(),
+        policyDocuments: List<com.example.data.model.PolicyDocument> = emptyList(),
+        bankReconciliations: List<com.example.data.model.BankReconciliationEntry> = emptyList(),
+        reminders: List<com.example.data.model.ReminderItem> = emptyList(),
+        auditLogs: List<com.example.data.model.AuditLogEntry> = emptyList(),
+        cashBookEntries: List<com.example.data.model.CashBookEntry> = emptyList(),
+        appPreferences: com.example.data.model.AppPreferences? = null,
         appVersion: String
     ): File = withContext(Dispatchers.IO) {
         val envelope = buildBackupEnvelope(
@@ -628,12 +924,105 @@ object BackupService {
             scanHistory = scanHistory,
             liftingBatches = liftingBatches,
             offerActions = offerActions,
+            monthlyTargets = monthlyTargets,
+            stockItems = stockItems,
+            shopProfile = shopProfile,
+            customers = customers,
+            staffMembers = staffMembers,
+            policyDocuments = policyDocuments,
+            bankReconciliations = bankReconciliations,
+            reminders = reminders,
+            auditLogs = auditLogs,
+            cashBookEntries = cashBookEntries,
+            appPreferences = appPreferences,
+            appVersion = appVersion
+        )
+        val plain = jsonCodec.encodeToString(envelope)
+        val file = File(backupDir(context), "firoza_sync_package_${stamp()}.json")
+        file.writeText(plain, Charsets.UTF_8)
+        file
+    }
+
+    suspend fun writeSafetySnapshotFile(
+        context: Context,
+        targets: List<BrandTarget>,
+        incentives: List<IncentiveRule>,
+        claims: List<Claim>,
+        sales: List<InstallmentSale>,
+        policyNotes: List<BrandPolicyNote>,
+        dailySales: List<DailySale>,
+        scanHistory: List<ScanHistoryRecord>,
+        liftingBatches: List<LiftingBatch>,
+        offerActions: List<OfferAction>,
+        monthlyTargets: List<MonthlyTargetSnapshot>,
+        stockItems: List<StockItem>,
+        shopProfile: ShopProfile,
+        customers: List<com.example.data.model.CustomerProfile> = emptyList(),
+        staffMembers: List<com.example.data.model.StaffMember> = emptyList(),
+        policyDocuments: List<com.example.data.model.PolicyDocument> = emptyList(),
+        bankReconciliations: List<com.example.data.model.BankReconciliationEntry> = emptyList(),
+        reminders: List<com.example.data.model.ReminderItem> = emptyList(),
+        auditLogs: List<com.example.data.model.AuditLogEntry> = emptyList(),
+        cashBookEntries: List<com.example.data.model.CashBookEntry> = emptyList(),
+        appPreferences: com.example.data.model.AppPreferences? = null,
+        appVersion: String,
+        preRestore: Boolean
+    ): File = withContext(Dispatchers.IO) {
+        val envelope = buildBackupEnvelope(
+            targets = targets,
+            incentives = incentives,
+            claims = claims,
+            sales = sales,
+            policyNotes = policyNotes,
+            dailySales = dailySales,
+            scanHistory = scanHistory,
+            liftingBatches = liftingBatches,
+            offerActions = offerActions,
+            monthlyTargets = monthlyTargets,
+            stockItems = stockItems,
+            shopProfile = shopProfile,
+            customers = customers,
+            staffMembers = staffMembers,
+            policyDocuments = policyDocuments,
+            bankReconciliations = bankReconciliations,
+            reminders = reminders,
+            auditLogs = auditLogs,
+            cashBookEntries = cashBookEntries,
+            appPreferences = appPreferences,
             appVersion = appVersion
         )
         val content = jsonCodec.encodeToString(envelope)
-        val file = File(backupDir(context), "firoza_backup_${stamp()}.json")
-        file.writeText(content, Charsets.UTF_8)
-        file
+        val dir = backupDir(context)
+        val latest = File(dir, AUTO_LATEST_FILE)
+        latest.writeText(content, Charsets.UTF_8)
+        if (preRestore) {
+            val preFile = File(dir, "pre_restore_snapshot_${stamp()}.json")
+            preFile.writeText(content, Charsets.UTF_8)
+            preFile
+        } else {
+            latest
+        }
+    }
+
+    suspend fun getLatestSafetySnapshotText(context: Context): String? = withContext(Dispatchers.IO) {
+        val dir = backupDir(context)
+        val latest = File(dir, AUTO_LATEST_FILE)
+        if (latest.exists() && latest.length() > 10L) {
+            return@withContext latest.readText(Charsets.UTF_8)
+        }
+        val fallback = dir.listFiles { f ->
+            f.isFile && f.name.startsWith("pre_restore_snapshot_") && f.name.endsWith(".json")
+        }?.maxByOrNull { it.lastModified() }
+        fallback?.takeIf { it.length() > 10L }?.readText(Charsets.UTF_8)
+    }
+
+    suspend fun hasSafetySnapshot(context: Context): Boolean = withContext(Dispatchers.IO) {
+        val dir = backupDir(context)
+        val latest = File(dir, AUTO_LATEST_FILE)
+        if (latest.exists() && latest.length() > 10L) return@withContext true
+        dir.listFiles { f ->
+            f.isFile && f.name.startsWith("pre_restore_snapshot_") && f.name.endsWith(".json")
+        }?.any { it.length() > 10L } == true
     }
 
     suspend fun createDatabaseCopyFile(context: Context): File = withContext(Dispatchers.IO) {

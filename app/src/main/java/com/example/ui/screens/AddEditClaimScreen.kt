@@ -56,6 +56,7 @@ import com.example.R
 import com.example.core.constants.brandById
 import com.example.core.constants.kBrands
 import com.example.core.utils.Fmt
+import com.example.core.utils.IdGenerator
 import com.example.data.model.Claim
 import com.example.data.model.ClaimStatus
 import com.example.ui.theme.AppColors
@@ -321,7 +322,7 @@ fun AddEditClaimScreen(
                             error = null
                             onSave(
                                 Claim(
-                                    id = existing?.id ?: System.currentTimeMillis().toString(),
+                                    id = existing?.id ?: IdGenerator.newId("clm"),
                                     brandId = brandId,
                                     title = title.trim(),
                                     amount = amt,

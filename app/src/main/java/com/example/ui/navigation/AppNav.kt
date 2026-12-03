@@ -32,7 +32,28 @@ sealed interface AppRoute {
         val saleId: String? = null,
         val initialBrandId: String? = null,
         val initialImei: String? = null,
-        val initialLiftingId: String? = null
+        val initialLiftingId: String? = null,
+        val initialModel: String? = null,
+        val initialCostPrice: Double? = null,
+        val initialStockId: String? = null
+    ) : AppRoute
+
+    @Serializable
+    data class StockInventory(
+        val initialBrandId: String? = null,
+        val initialImei: String? = null
+    ) : AppRoute
+
+    @Serializable
+    data class BulkStockAdd(
+        val initialBrandId: String? = null,
+        val initialImeisJoined: String? = null
+    ) : AppRoute
+
+    @Serializable
+    data class MultiProductSale(
+        val initialBrandId: String? = null,
+        val initialImeisJoined: String? = null
     ) : AppRoute
 
     @Serializable
@@ -69,7 +90,10 @@ sealed interface AppRoute {
         val initialBrandId: String? = null,
         val initialPartnerId: String? = null,
         val initialImei: String? = null,
-        val initialLiftingId: String? = null
+        val initialLiftingId: String? = null,
+        val initialModel: String? = null,
+        val initialCostPrice: Double? = null,
+        val initialStockId: String? = null
     ) : AppRoute
 
     @Serializable
@@ -85,6 +109,9 @@ sealed interface AppRoute {
     data object Settings : AppRoute
 
     @Serializable
+    data object PinSetup : AppRoute
+
+    @Serializable
     data object ShopProfile : AppRoute
 
     @Serializable
@@ -96,7 +123,9 @@ sealed interface AppRoute {
     @Serializable
     data class BarcodeScanner(
         val mode: String = "ALL",
-        val returnKey: String? = null
+        val returnKey: String? = null,
+        val multiReturnKey: String? = null,
+        val scannerContext: String = "GENERAL"
     ) : AppRoute
 
     @Serializable
@@ -119,4 +148,34 @@ sealed interface AppRoute {
         val actionId: String? = null,
         val initialBrandId: String? = null
     ) : AppRoute
+
+    @Serializable
+    data object Customers : AppRoute
+
+    @Serializable
+    data object StaffShop : AppRoute
+
+    @Serializable
+    data object PolicyStore : AppRoute
+
+    @Serializable
+    data object BankReconciliation : AppRoute
+
+    @Serializable
+    data object Reminders : AppRoute
+
+    @Serializable
+    data object AuditLog : AppRoute
+
+    @Serializable
+    data object BackupManager : AppRoute
+
+    @Serializable
+    data object CashBook : AppRoute
+
+    @Serializable
+    data object Analytics : AppRoute
+
+    @Serializable
+    data object CloudSyncRoles : AppRoute
 }

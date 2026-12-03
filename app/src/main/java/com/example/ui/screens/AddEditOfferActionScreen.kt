@@ -53,13 +53,14 @@ import com.example.R
 import com.example.core.constants.brandById
 import com.example.core.constants.kBrands
 import com.example.core.utils.Fmt
+import com.example.core.utils.IdGenerator
+import com.example.core.utils.ValidationUtils
 import com.example.data.model.OfferAction
 import com.example.data.model.OfferActionCategory
 import com.example.data.model.OfferActionStatus
 import com.example.ui.components.FirozaCard
 import com.example.ui.theme.AppColors
 import com.example.ui.viewmodel.TrackerUiState
-import java.util.UUID
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -521,9 +522,18 @@ fun AddEditOfferActionScreen(
                         error = "অ্যাকশন বা অফারের শিরোনাম লিখুন"
                         return@Button
                     }
+                    if (!ValidationUtils.isValidNonNegativeAmount(targetAmountText) ||
+                        !ValidationUtils.isValidNonNegativeAmount(achievedAmountOverrideText) ||
+                        !ValidationUtils.isValidNonNegativeAmount(expectedRewardText) ||
+                        !ValidationUtils.isValidNonNegativeAmount(receivedRewardText) ||
+                        !ValidationUtils.isValidNonNegativeAmount(actionCostText)
+                    ) {
+                        error = "টাকার পরিমাণ শূন্য বা তার বেশি হতে হবে"
+                        return@Button
+                    }
                     onSave(
                         OfferAction(
-                            id = existing?.id ?: "act_${UUID.randomUUID().toString().take(8)}",
+                            id = existing?.id ?: IdGenerator.newId("act"),
                             brandId = brandId,
                             title = trimmedTitle,
                             category = category,

@@ -60,13 +60,17 @@ import androidx.compose.material.icons.outlined.AutoFixHigh
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.CreditCard
+import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.FlashOff
 import androidx.compose.material.icons.outlined.FlashOn
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Keyboard
+import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.PointOfSale
@@ -139,6 +143,7 @@ import com.example.core.scanner.BarcodeValidationResult
 import com.example.core.scanner.BarcodeValidator
 import com.example.core.scanner.ScanFeedbackManager
 import com.example.core.scanner.ScanSignalStatus
+import com.example.core.scanner.ScannerContext
 import com.example.core.scanner.ScannerMode
 import com.example.data.model.ScanHistoryRecord
 import com.example.ui.theme.AppColors
@@ -159,13 +164,19 @@ import java.util.UUID
 fun BarcodeScannerScreen(
     state: TrackerUiState,
     initialMode: String = ScannerMode.ALL_360.id,
+    initialScannerContext: String = ScannerContext.GENERAL.id,
     isReturnMode: Boolean = false,
+    isMultiReturnMode: Boolean = false,
     onBack: () -> Unit,
     onReturnScannedCode: ((String) -> Unit)? = null,
+    onReturnBatchCodes: ((List<String>) -> Unit)? = null,
     onSaveScanRecord: (ScanHistoryRecord) -> Unit,
     onOpenHistory: () -> Unit,
     onAddDailySaleWithImei: (String) -> Unit,
     onAddInstallmentWithImei: (String) -> Unit,
+    onAddStockWithImei: (String) -> Unit = {},
+    onAddBatchStockWithImeis: (List<String>) -> Unit = {},
+    onAddBatchSaleWithImeis: (List<String>) -> Unit = {},
     onOpenSearchWithQuery: (String) -> Unit,
     onOpenDuplicateSale: (saleId: String, isInstallment: Boolean) -> Unit,
     onShowMessage: (String) -> Unit
@@ -204,10 +215,14 @@ fun BarcodeScannerScreen(
     }
 
     var activeMode by remember(initialMode) { mutableStateOf(ScannerMode.fromId(initialMode)) }
+    val scannerContext = remember(initialScannerContext) { ScannerContext.fromId(initialScannerContext) }
+    var multiBatchMode by remember(isMultiReturnMode) { mutableStateOf(isMultiReturnMode) }
+    var batchQueue by remember { mutableStateOf<List<String>>(emptyList()) }
+
     var torchEnabled by remember { mutableStateOf(false) }
     var soundEnabled by remember { mutableStateOf(true) }
     var vibrationEnabled by remember { mutableStateOf(true) }
-    var continuousMode by remember { mutableStateOf(!isReturnMode) }
+    var continuousMode by remember(isReturnMode, isMultiReturnMode) { mutableStateOf(isMultiReturnMode || !isReturnMode) }
     var isProcessingStill by remember { mutableStateOf(false) }
     var showManualDialog by remember { mutableStateOf(false) }
     var manualInputText by remember { mutableStateOf("") }
@@ -232,7 +247,7 @@ fun BarcodeScannerScreen(
         bypassDebounce: Boolean = false
     ) {
         val now = System.currentTimeMillis()
-        val dedupeKey = "${activeMode.id}|$rawValue"
+        val dedupeKey = "${activeMode.id}|$multiBatchMode|$rawValue"
         if (!bypassDebounce && dedupeKey == lastDecodedKey && (now - lastDecodedAtMillis) < 1700L) {
             return
         }
@@ -245,7 +260,10 @@ fun BarcodeScannerScreen(
             mode = activeMode,
             dailySales = state.dailySales,
             installmentSales = state.installmentSales,
-            explicitFormatName = explicitFormatName
+            explicitFormatName = explicitFormatName,
+            stockItems = state.stockItems,
+            queuedCodes = if (multiBatchMode) batchQueue.toSet() else emptySet(),
+            scannerContext = scannerContext
         )
         lastResult = validation
         sessionScanCount += 1
@@ -269,7 +287,15 @@ fun BarcodeScannerScreen(
             )
         )
 
-        if (isReturnMode &&
+        if (multiBatchMode &&
+            validation.signal == ScanSignalStatus.VALID &&
+            !validation.alreadyInQueue &&
+            validation.normalizedValue.isNotBlank() &&
+            batchQueue.none { it.equals(validation.normalizedValue, ignoreCase = true) }
+        ) {
+            batchQueue = batchQueue + validation.normalizedValue
+        } else if (isReturnMode &&
+            !multiBatchMode &&
             !continuousMode &&
             validation.signal == ScanSignalStatus.VALID &&
             !isReturning &&
@@ -543,13 +569,22 @@ fun BarcodeScannerScreen(
                 title = {
                     Column {
                         Text(
-                            text = if (isReturnMode) "IMEI / বারকোড স্ক্যান" else "৩৬০° বারকোড স্ক্যানার",
+                            text = when {
+                                isMultiReturnMode -> "মাল্টি-IMEI ব্যাচ স্ক্যান (${batchQueue.size}টি)"
+                                isReturnMode -> "IMEI / বারকোড স্ক্যান"
+                                multiBatchMode -> "৩৬০° মাল্টি-ব্যাচ স্ক্যান (${batchQueue.size})"
+                                else -> "৩৬০° বারকোড স্ক্যানার"
+                            },
                             fontWeight = FontWeight.Bold,
                             fontSize = 17.sp,
                             color = Color.White
                         )
                         Text(
-                            text = "${activeMode.labelBn} • উল্টানো/ছোট/ঝাপসা সাপোর্ট",
+                            text = if (isMultiReturnMode) {
+                                "${scannerContext.labelBn} • একের পর এক স্ক্যান করে শেষ করুন"
+                            } else {
+                                "${activeMode.labelBn} • উল্টানো/ছোট/ঝাপসা সাপোর্ট"
+                            },
                             fontSize = 11.sp,
                             color = Color.White.copy(alpha = 0.78f)
                         )
@@ -576,7 +611,7 @@ fun BarcodeScannerScreen(
                             tint = if (vibrationEnabled) Color.White else Color.White.copy(alpha = 0.45f)
                         )
                     }
-                    if (!isReturnMode) {
+                    if (!isReturnMode && !isMultiReturnMode) {
                         IconButton(
                             onClick = onOpenHistory,
                             modifier = Modifier.testTag("scanner_history_button")
@@ -765,24 +800,54 @@ fun BarcodeScannerScreen(
                             )
                         )
                     }
-                    FilterChip(
-                        selected = continuousMode,
-                        onClick = { continuousMode = !continuousMode },
-                        label = {
-                            Text(
-                                text = if (continuousMode) "টানা স্ক্যান" else "একক স্ক্যান",
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            containerColor = Color.Black.copy(alpha = 0.45f),
-                            labelColor = Color.White,
-                            selectedContainerColor = AppColors.Success,
-                            selectedLabelColor = Color.White
-                        ),
-                        border = null
-                    )
+                    if (!isMultiReturnMode) {
+                        FilterChip(
+                            selected = multiBatchMode,
+                            onClick = {
+                                val next = !multiBatchMode
+                                multiBatchMode = next
+                                if (next) continuousMode = true
+                            },
+                            label = {
+                                Text(
+                                    text = if (multiBatchMode) "মাল্টি ব্যাচ (${batchQueue.size})" else "মাল্টি ব্যাচ",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = Color.Black.copy(alpha = 0.45f),
+                                labelColor = Color.White,
+                                selectedContainerColor = AppColors.Info,
+                                selectedLabelColor = Color.White
+                            ),
+                            border = BorderStroke(
+                                1.dp,
+                                if (multiBatchMode) AppColors.Info else Color.White.copy(alpha = 0.25f)
+                            ),
+                            modifier = Modifier.testTag("scanner_multi_batch_chip")
+                        )
+                    }
+                    if (!multiBatchMode) {
+                        FilterChip(
+                            selected = continuousMode,
+                            onClick = { continuousMode = !continuousMode },
+                            label = {
+                                Text(
+                                    text = if (continuousMode) "টানা স্ক্যান" else "একক স্ক্যান",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = Color.Black.copy(alpha = 0.45f),
+                                labelColor = Color.White,
+                                selectedContainerColor = AppColors.Success,
+                                selectedLabelColor = Color.White
+                            ),
+                            border = null
+                        )
+                    }
                 }
 
                 // Live Signal Indicator Pill (Green / Amber / Red)
@@ -888,7 +953,8 @@ fun BarcodeScannerScreen(
                 lastResult?.let { res ->
                     ValidationResultCard(
                         result = res,
-                        isReturnMode = isReturnMode,
+                        isReturnMode = isReturnMode && !multiBatchMode,
+                        compactBatchMode = multiBatchMode,
                         onUseScannedCode = { code ->
                             onReturnScannedCode?.invoke(code)
                         },
@@ -898,6 +964,7 @@ fun BarcodeScannerScreen(
                         },
                         onAddDailySale = { code -> onAddDailySaleWithImei(code) },
                         onAddInstallment = { code -> onAddInstallmentWithImei(code) },
+                        onAddStock = { code -> onAddStockWithImei(code) },
                         onSearch = { code -> onOpenSearchWithQuery(code) },
                         onOpenDuplicate = { dup ->
                             onOpenDuplicateSale(dup.saleId, dup.isInstallment)
@@ -912,6 +979,26 @@ fun BarcodeScannerScreen(
                             runCatching {
                                 context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$clean")))
                             }
+                        }
+                    )
+                }
+
+                // Multi-IMEI Sequential Batch Queue Tray
+                if (multiBatchMode) {
+                    MultiBatchQueueCard(
+                        batchQueue = batchQueue,
+                        isMultiReturnMode = isMultiReturnMode,
+                        state = state,
+                        onRemoveCode = { code -> batchQueue = batchQueue.filterNot { it == code } },
+                        onClearAll = { batchQueue = emptyList() },
+                        onFinishBatchReturn = {
+                            onReturnBatchCodes?.invoke(batchQueue)
+                        },
+                        onSendToBulkStock = {
+                            onAddBatchStockWithImeis(batchQueue)
+                        },
+                        onSendToMultiSale = {
+                            onAddBatchSaleWithImeis(batchQueue)
                         }
                     )
                 }
@@ -1191,13 +1278,194 @@ private fun ScannerOverlayCanvas(
 }
 
 @Composable
+private fun MultiBatchQueueCard(
+    batchQueue: List<String>,
+    isMultiReturnMode: Boolean,
+    state: TrackerUiState,
+    onRemoveCode: (String) -> Unit,
+    onClearAll: () -> Unit,
+    onFinishBatchReturn: () -> Unit,
+    onSendToBulkStock: () -> Unit,
+    onSendToMultiSale: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = Color(0xFF0F172A).copy(alpha = 0.94f),
+        border = BorderStroke(1.dp, AppColors.Primary.copy(alpha = 0.65f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("scanner_batch_tray")
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Outlined.Layers,
+                        contentDescription = null,
+                        tint = AppColors.Primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "স্ক্যান ব্যাচ (${batchQueue.size} টি)",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.5.sp
+                    )
+                }
+                if (batchQueue.isNotEmpty()) {
+                    TextButton(
+                        onClick = onClearAll,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        modifier = Modifier.height(30.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.DeleteSweep,
+                            contentDescription = null,
+                            tint = AppColors.Warning,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("সব মুছুন", color = AppColors.Warning, fontSize = 11.5.sp)
+                    }
+                }
+            }
+
+            if (batchQueue.isEmpty()) {
+                Text(
+                    text = "একটির পর একটি বারকোড / IMEI ধরুন — সঠিক কোডগুলো স্বয়ংক্রিয়ভাবে এখানে জমা হবে।",
+                    color = Color.White.copy(alpha = 0.72f),
+                    fontSize = 12.sp
+                )
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    batchQueue.forEachIndexed { idx, code ->
+                        val matchedStock = state.findMatchingInStockItem(code)
+                        val label = buildString {
+                            append("#${idx + 1} ")
+                            append(if (code.length > 10) "..${code.takeLast(8)}" else code)
+                            if (matchedStock != null) append(" (${matchedStock.model})")
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(99.dp),
+                            color = if (matchedStock != null) AppColors.Success.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, if (matchedStock != null) AppColors.Success else Color.White.copy(alpha = 0.25f))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = Color.White,
+                                    fontSize = 11.5.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                IconButton(
+                                    onClick = { onRemoveCode(code) },
+                                    modifier = Modifier.size(24.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Close,
+                                        contentDescription = "সরিয়ে ফেলুন",
+                                        tint = Color.White.copy(alpha = 0.85f),
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (isMultiReturnMode) {
+                Button(
+                    onClick = onFinishBatchReturn,
+                    enabled = batchQueue.isNotEmpty(),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = AppColors.Success,
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("scanner_finish_batch_button")
+                ) {
+                    Icon(Icons.Outlined.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (batchQueue.isEmpty()) "স্ক্যান করে তালিকা তৈরি করুন" else "স্ক্যান শেষ করুন (${batchQueue.size} টি ব্যবহার)",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.5.sp
+                    )
+                }
+            } else if (batchQueue.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilledTonalButton(
+                        onClick = onSendToBulkStock,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = AppColors.Primary,
+                            contentColor = Color.White
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("scanner_batch_to_stock")
+                    ) {
+                        Icon(Icons.Outlined.Inventory2, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text("স্টকে যোগ (${batchQueue.size})", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                    }
+                    Button(
+                        onClick = onSendToMultiSale,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = AppColors.Success,
+                            contentColor = Color.White
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("scanner_batch_to_sale")
+                    ) {
+                        Icon(Icons.Outlined.PointOfSale, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text("একসাথে বিক্রি (${batchQueue.size})", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun ValidationResultCard(
     result: BarcodeValidationResult,
     isReturnMode: Boolean,
+    compactBatchMode: Boolean = false,
     onUseScannedCode: (String) -> Unit,
     onCopy: () -> Unit,
     onAddDailySale: (String) -> Unit,
     onAddInstallment: (String) -> Unit,
+    onAddStock: (String) -> Unit,
     onSearch: (String) -> Unit,
     onOpenDuplicate: (com.example.core.scanner.DuplicateSaleMatch) -> Unit,
     onOpenUrl: (String) -> Unit,
@@ -1327,7 +1595,7 @@ private fun ValidationResultCard(
                 }
             }
 
-            if (code.isNotEmpty()) {
+            if (code.isNotEmpty() && !compactBatchMode) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1372,6 +1640,20 @@ private fun ValidationResultCard(
                             Icon(Icons.Outlined.CreditCard, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(5.dp))
                             Text("কিস্তি বিক্রি", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                        }
+                        if (result.duplicateMatch == null) {
+                            FilledTonalButton(
+                                onClick = { onAddStock(code) },
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = Color.White.copy(alpha = 0.2f),
+                                    contentColor = Color.White
+                                )
+                            ) {
+                                Icon(Icons.Outlined.Inventory2, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text("স্টকে রাখুন", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                            }
                         }
                         FilledTonalButton(
                             onClick = { onSearch(code) },

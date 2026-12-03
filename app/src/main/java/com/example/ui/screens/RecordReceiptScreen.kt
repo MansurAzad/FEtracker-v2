@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.core.utils.Fmt
+import com.example.core.utils.IdGenerator
 import com.example.data.model.SettlementReceipt
 import com.example.ui.theme.AppColors
 import com.example.ui.viewmodel.TrackerUiState
@@ -232,7 +233,7 @@ fun RecordReceiptScreen(
                             onSaveReceipt(
                                 sale.id,
                                 SettlementReceipt(
-                                    id = System.currentTimeMillis().toString(),
+                                    id = IdGenerator.newId("rcpt"),
                                     amount = v,
                                     dateMillis = dateMillis,
                                     bankReference = bankRef.trim(),

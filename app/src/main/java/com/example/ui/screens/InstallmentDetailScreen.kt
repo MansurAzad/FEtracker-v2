@@ -59,10 +59,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import androidx.compose.material.icons.outlined.Receipt
 import com.example.core.constants.brandById
 import com.example.core.constants.partnerById
 import com.example.core.constants.partnerNameFor
 import com.example.core.utils.Fmt
+import com.example.core.utils.ReceiptGenerator
+import com.example.data.model.SettlementReceipt
 import com.example.ui.components.BrandLogo
 import com.example.ui.components.FirozaCard
 import com.example.ui.components.settlementColor
@@ -85,6 +88,7 @@ fun InstallmentDetailScreen(
     val sale = state.installmentSales.firstOrNull { it.id == saleId }
     val context = LocalContext.current
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var pendingDeleteReceipt by remember { mutableStateOf<SettlementReceipt?>(null) }
 
     if (sale == null) {
         Scaffold(
@@ -153,6 +157,40 @@ fun InstallmentDetailScreen(
         )
     }
 
+    pendingDeleteReceipt?.let { receiptToDelete ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteReceipt = null },
+            containerColor = AppColors.Surface,
+            title = { Text("ব্যাংক রিসিট মুছবেন?", fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "${Fmt.taka(receiptToDelete.amount)} (${Fmt.date(receiptToDelete.dateMillis)}) রিসিটটি মুছে ফেললে পার্টনার বকেয়া আবার আপডেট হবে।"
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val targetId = receiptToDelete.id
+                        pendingDeleteReceipt = null
+                        onDeleteReceipt(sale.id, targetId)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.Danger),
+                    modifier = Modifier.testTag("confirm_delete_receipt_button")
+                ) {
+                    Text("হ্যাঁ, মুছুন")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { pendingDeleteReceipt = null },
+                    modifier = Modifier.testTag("cancel_delete_receipt_button")
+                ) {
+                    Text("না")
+                }
+            }
+        )
+    }
+
     Scaffold(
         containerColor = AppColors.Background,
         topBar = {
@@ -176,6 +214,26 @@ fun InstallmentDetailScreen(
                     )
                 },
                 actions = {
+                    IconButton(
+                        onClick = {
+                            runCatching {
+                                val payload = ReceiptGenerator.fromInstallmentSale(sale, state.shopProfile)
+                                val file = ReceiptGenerator.writeReceiptPng(context, payload, state.shopProfile)
+                                ReceiptGenerator.shareReceiptPng(
+                                    context,
+                                    file,
+                                    "${state.shopProfile.shopName} — ${sale.model} কিস্তি বিক্রয় রসিদ"
+                                )
+                            }
+                        },
+                        modifier = Modifier.testTag("share_receipt_image_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Receipt,
+                            contentDescription = stringResource(R.string.cd_share_receipt),
+                            tint = AppColors.PrimaryDark
+                        )
+                    }
                     IconButton(
                         onClick = {
                             val summary = buildString {
@@ -591,12 +649,13 @@ fun InstallmentDetailScreen(
                                 )
                             }
                             IconButton(
-                                onClick = { onDeleteReceipt(sale.id, receipt.id) }
+                                onClick = { pendingDeleteReceipt = receipt },
+                                modifier = Modifier.testTag("delete_receipt_button_${receipt.id}")
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.Delete,
                                     contentDescription = stringResource(R.string.cd_delete),
-                                    tint = AppColors.TextSecondary
+                                    tint = AppColors.Danger
                                 )
                             }
                         }

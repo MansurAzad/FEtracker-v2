@@ -13,31 +13,60 @@ import com.example.core.analytics.ProductModelPnL
 import com.example.core.analytics.ProfitLossCalculator
 import com.example.core.analytics.SaleItemPnL
 import com.example.core.constants.brandById
+import com.example.core.utils.CsvExporters
 import com.example.core.utils.Fmt
+import com.example.core.utils.SecurityUtils
+import com.example.data.backup.BackupFileManager
 import com.example.data.backup.BackupService
 import com.example.data.backup.ParsedBackup
+import com.example.data.model.AppLanguage
+import com.example.data.model.AppPreferences
+import com.example.data.model.AppThemeMode
+import com.example.data.model.AuditLogEntry
+import com.example.data.model.BankReconciliationEntry
 import com.example.data.model.BrandPolicyNote
 import com.example.data.model.BrandTarget
+import com.example.data.model.CashBookEntry
+import com.example.data.model.CashEntryType
 import com.example.data.model.Claim
 import com.example.data.model.ClaimStatus
+import com.example.data.model.CustomerProfile
 import com.example.data.model.DailySale
+import com.example.data.model.ImeiConflict
+import com.example.data.model.ImeiConflictFinder
 import com.example.data.model.IncentiveRule
 import com.example.data.model.InstallmentSale
 import com.example.data.model.LiftingBatch
+import com.example.data.model.LocalBackupFileInfo
+import com.example.data.model.MonthlyTargetSnapshot
 import com.example.data.model.OfferAction
+import com.example.data.model.PinLockState
+import com.example.data.model.PolicyDocument
+import com.example.data.model.ReconciliationStatus
+import com.example.data.model.ReminderItem
+import com.example.data.model.RestoreMode
 import com.example.data.model.ScanHistoryRecord
 import com.example.data.model.SettlementReceipt
 import com.example.data.model.ShopProfile
+import com.example.data.model.StaffMember
+import com.example.data.model.StockItem
+import com.example.data.model.StockStatus
+import com.example.data.model.UserRole
 import com.example.data.repository.TrackerRepository
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 data class TrackerUiState(
     val targets: List<BrandTarget> = TrackerRepository.initialTargets(),
+    val monthlyTargetHistory: List<MonthlyTargetSnapshot> = emptyList(),
+    val stockItems: List<StockItem> = emptyList(),
     val policyNotes: List<BrandPolicyNote> = emptyList(),
     val incentives: List<IncentiveRule> = emptyList(),
     val claims: List<Claim> = emptyList(),
@@ -46,8 +75,20 @@ data class TrackerUiState(
     val scanHistory: List<ScanHistoryRecord> = emptyList(),
     val liftingBatches: List<LiftingBatch> = emptyList(),
     val offerActions: List<OfferAction> = emptyList(),
+    val customers: List<CustomerProfile> = emptyList(),
+    val staffMembers: List<StaffMember> = emptyList(),
+    val policyDocuments: List<PolicyDocument> = emptyList(),
+    val bankReconciliations: List<BankReconciliationEntry> = emptyList(),
+    val reminders: List<ReminderItem> = emptyList(),
+    val auditLogs: List<AuditLogEntry> = emptyList(),
+    val cashBookEntries: List<CashBookEntry> = emptyList(),
+    val appPrefs: AppPreferences = AppPreferences(),
+    val backupFiles: List<LocalBackupFileInfo> = emptyList(),
     val shopProfile: ShopProfile = ShopProfile(),
+    val pinLockState: PinLockState = PinLockState(),
+    val isUnlocked: Boolean = true,
     val lastBackupAtMillis: Long? = null,
+    val hasSafetySnapshot: Boolean = false,
     val isLoading: Boolean = true,
     val databaseAvailable: Boolean = true,
     val isBusy: Boolean = false
@@ -57,6 +98,8 @@ data class TrackerUiState(
 
     val totalRecordCount: Int
         get() = targets.size +
+            monthlyTargetHistory.size +
+            stockItems.size +
             incentives.size +
             claims.size +
             dailySales.size +
@@ -65,7 +108,102 @@ data class TrackerUiState(
             scanHistory.size +
             liftingBatches.size +
             offerActions.size +
+            customers.size +
+            staffMembers.size +
+            policyDocuments.size +
+            bankReconciliations.size +
+            reminders.size +
+            cashBookEntries.size +
             policyNotes.count { it.note.isNotBlank() }
+
+    val totalCashIn: Double
+        get() = cashBookEntries.filter { it.type == CashEntryType.CASH_IN }.sumOf { it.amount }
+
+    val totalCashOut: Double
+        get() = cashBookEntries.filter { it.type == CashEntryType.CASH_OUT }.sumOf { it.amount }
+
+    val cashBookBalance: Double
+        get() = totalCashIn - totalCashOut
+
+    val pendingRemindersCount: Int
+        get() = reminders.count { !it.completed } + overdueSettlementCount + pendingClaims
+
+    val reconciliationDiscrepancyCount: Int
+        get() = bankReconciliations.count { it.status == ReconciliationStatus.DISCREPANCY }
+
+    val inStockItems: List<StockItem>
+        get() = stockItems.filter { it.status == StockStatus.inStock }
+
+    val inStockCount: Int
+        get() = inStockItems.size
+
+    val soldStockCount: Int
+        get() = stockItems.count { it.status == StockStatus.sold }
+
+    val inStockValue: Double
+        get() = inStockItems.sumOf { it.buyPrice.coerceAtLeast(0.0) }
+
+    val archivedMonthLabels: List<String>
+        get() = monthlyTargetHistory
+            .groupBy { it.monthLabel }
+            .entries
+            .sortedByDescending { (_, list) -> list.maxOfOrNull { it.archivedAtMillis } ?: 0L }
+            .map { it.key }
+
+    fun snapshotsForMonth(monthLabel: String): List<MonthlyTargetSnapshot> {
+        val list = monthlyTargetHistory.filter { it.monthLabel == monthLabel }
+        return TrackerRepository.orderTargets(
+            list.map {
+                BrandTarget(
+                    brandId = it.brandId,
+                    targetQty = it.targetQty,
+                    achievedQty = it.achievedQty,
+                    targetAmount = it.targetAmount,
+                    achievedAmount = it.achievedAmount,
+                    month = it.monthLabel
+                )
+            }
+        ).map { ordered ->
+            list.firstOrNull { it.brandId == ordered.brandId } ?: MonthlyTargetSnapshot(
+                id = "${monthLabel}_${ordered.brandId}",
+                monthLabel = monthLabel,
+                brandId = ordered.brandId,
+                targetQty = 0,
+                achievedQty = 0,
+                targetAmount = 0.0,
+                achievedAmount = 0.0
+            )
+        }
+    }
+
+    fun autoEstimatedForRule(rule: IncentiveRule): Double {
+        val achieved = targetForBrand(rule.brandId).achievedQty
+        return rule.estimatedPayout(achieved)
+    }
+
+    val totalAutoEstimatedIncentive: Double
+        get() = incentives.sumOf { autoEstimatedForRule(it) }
+
+    fun findSaleImeiConflict(imei: String, excludeSaleId: String? = null): ImeiConflict? =
+        ImeiConflictFinder.findForSale(
+            imei = imei,
+            dailySales = dailySales,
+            installmentSales = installmentSales,
+            stockItems = stockItems,
+            excludeSaleId = excludeSaleId
+        )
+
+    fun findStockImeiConflict(imei: String, excludeStockId: String? = null): ImeiConflict? =
+        ImeiConflictFinder.findForStock(
+            imei = imei,
+            stockItems = stockItems,
+            dailySales = dailySales,
+            installmentSales = installmentSales,
+            excludeStockId = excludeStockId
+        )
+
+    fun findMatchingInStockItem(imei: String): StockItem? =
+        ImeiConflictFinder.findMatchingInStockItem(imei, stockItems)
 
     val saleItemPnLs: List<SaleItemPnL> by lazy {
         ProfitLossCalculator.computeSaleItems(dailySales, installmentSales, liftingBatches)
@@ -191,6 +329,9 @@ data class TrackerUiState(
     fun claimsForBrand(brandId: String): List<Claim> =
         claims.filter { it.brandId == brandId }
 
+    fun stockForBrand(brandId: String): List<StockItem> =
+        stockItems.filter { it.brandId == brandId }
+
     fun outstandingForBrand(brandId: String): Double =
         salesForBrand(brandId).sumOf { it.partnerOutstanding }
 
@@ -214,153 +355,49 @@ data class TrackerUiState(
         return settledDays.average()
     }
 
-    fun dailySalesCsv(): String {
-        fun esc(v: String) = "\"${v.replace("\"", "\"\"")}\""
-        val header = "Date,Brand,Model,IMEI,Qty,Unit Price,Total Amount,Payment Method,Customer,Phone,Note"
-        val rows = mutableListOf(header)
-        for (d in dailySales) {
-            rows.add(
-                listOf(
-                    Fmt.dateShortIso(d.saleDateMillis),
-                    brandById(d.brandId).name,
-                    esc(d.model),
-                    d.imei,
-                    d.quantity.toString(),
-                    Fmt.formatSimpleNumber(d.unitPrice),
-                    Fmt.formatSimpleNumber(d.totalAmount),
-                    esc(d.paymentMethod),
-                    esc(d.customerName),
-                    d.customerPhone,
-                    esc(d.note)
-                ).joinToString(",")
-            )
-        }
-        return rows.joinToString("\n")
-    }
+    fun dailySalesCsv(): String = CsvExporters.dailySalesCsv(dailySales)
 
-    fun installmentCsv(): String {
-        fun esc(v: String) = "\"${v.replace("\"", "\"\"")}\""
-        val header = "Sale Date,Brand,Partner,Customer,Phone,Model,IMEI," +
-            "Total Price,Down Payment,Receivable From Company," +
-            "Received From Company,Still Pending,Status," +
-            "Expected Settlement,Date Received,Bank Reference," +
-            "Days Outstanding,Application ID"
-        val rows = mutableListOf(header)
-        for (s in installmentSales) {
-            val lastRef = s.receipts.lastOrNull()?.bankReference.orEmpty()
-            val lastDate = s.receipts.lastOrNull()?.let { Fmt.dateShortIso(it.dateMillis) }.orEmpty()
-            val partnerLabel = if (s.partnerId == "other") s.customPartnerName else s.partnerId
-            rows.add(
-                listOf(
-                    Fmt.dateShortIso(s.saleDateMillis),
-                    s.brandId,
-                    partnerLabel,
-                    esc(s.customerName),
-                    s.customerPhone,
-                    esc(s.model),
-                    s.imei,
-                    Fmt.formatSimpleNumber(s.totalPrice),
-                    Fmt.formatSimpleNumber(s.downPayment),
-                    Fmt.formatSimpleNumber(s.partnerDue),
-                    Fmt.formatSimpleNumber(s.partnerReceived),
-                    Fmt.formatSimpleNumber(s.partnerOutstanding),
-                    s.status().labelEn,
-                    s.expectedSettlementDateMillis?.let { Fmt.dateShortIso(it) }.orEmpty(),
-                    lastDate,
-                    esc(lastRef),
-                    if (s.isSettled) "0" else s.daysSinceSale().toString(),
-                    esc(s.partnerApplicationId)
-                ).joinToString(",")
-            )
-        }
-        return rows.joinToString("\n")
-    }
+    fun installmentCsv(): String = CsvExporters.installmentCsv(installmentSales)
 
-    fun scanHistoryCsv(): String {
-        fun esc(v: String) = "\"${v.replace("\"", "\"\"")}\""
-        val header = "Date,Code,Format,Type,Signal,Status,Detail"
-        val rows = mutableListOf(header)
-        for (item in scanHistory) {
-            rows.add(
-                listOf(
-                    Fmt.dateShortIso(item.scannedAtMillis),
-                    esc(item.rawValue),
-                    esc(item.formatName),
-                    esc(item.semanticType),
-                    item.signalName,
-                    esc(item.headlineBn),
-                    esc(item.detailBn)
-                ).joinToString(",")
-            )
-        }
-        return rows.joinToString("\n")
-    }
+    fun scanHistoryCsv(): String = CsvExporters.scanHistoryCsv(scanHistory)
 
-    fun profitLossCsv(): String {
-        fun esc(v: String) = "\"${v.replace("\"", "\"\"")}\""
-        val rows = mutableListOf<String>()
-        rows.add("Section,Brand,Title/Model,Qty,Revenue/Expected,Cost/Invested,Bonus/Rebate,Net Profit/Loss,Status/Note")
-        for (p in productModelPnLs) {
-            rows.add(
-                listOf(
-                    "Product",
-                    brandById(p.brandId).name,
-                    esc(p.modelName),
-                    p.totalQty.toString(),
-                    Fmt.formatSimpleNumber(p.totalRevenue),
-                    Fmt.formatSimpleNumber(p.totalCost),
-                    "0",
-                    Fmt.formatSimpleNumber(p.netProfit),
-                    esc(if (p.missingCostQty > 0) "${p.missingCostQty} missing cost" else "Tracked")
-                ).joinToString(",")
-            )
-        }
-        for (l in liftingPnLs) {
-            rows.add(
-                listOf(
-                    "Lifting",
-                    brandById(l.batch.brandId).name,
-                    esc(l.batch.title),
-                    "${l.totalSoldQty}/${l.batch.liftedQty}",
-                    Fmt.formatSimpleNumber(l.totalRevenue),
-                    Fmt.formatSimpleNumber(l.batch.netInvestment),
-                    Fmt.formatSimpleNumber(l.batch.instantRebate + l.batch.claimedBonus),
-                    Fmt.formatSimpleNumber(l.soldUnitsNetProfit),
-                    esc(l.batch.status.labelBn)
-                ).joinToString(",")
-            )
-        }
-        for (a in offerActionPnLs) {
-            rows.add(
-                listOf(
-                    "Action",
-                    brandById(a.action.brandId).name,
-                    esc(a.action.title),
-                    "${a.effectiveAchievedQty}/${a.action.targetQty}",
-                    Fmt.formatSimpleNumber(a.action.expectedRewardAmount),
-                    Fmt.formatSimpleNumber(a.action.actionCost),
-                    Fmt.formatSimpleNumber(a.action.receivedRewardAmount),
-                    Fmt.formatSimpleNumber(a.combinedActionNetProfit),
-                    esc(a.outcomeSummaryBn)
-                ).joinToString(",")
-            )
-        }
-        return rows.joinToString("\n")
-    }
+    fun profitLossCsv(): String = CsvExporters.profitLossCsv(productModelPnLs, liftingPnLs, offerActionPnLs)
+
+    fun cashBookCsv(includeSalesAuto: Boolean = true): String =
+        CsvExporters.cashBookCsv(cashBookEntries, dailySales, installmentSales, includeSalesAuto)
+
+    fun auditLogCsv(): String = CsvExporters.auditLogCsv(auditLogs)
+
+    fun customersCsv(): String = CsvExporters.customersCsv(customers, dailySales, installmentSales)
+
+    fun reconciliationCsv(): String = CsvExporters.reconciliationCsv(bankReconciliations)
 }
 
 class TrackerViewModel(application: Application) : AndroidViewModel(application) {
     companion object {
-        const val APP_VERSION = "1.3.0"
+        const val APP_VERSION = "1.4.0"
     }
 
     private val repository = TrackerRepository(application.applicationContext)
     private val initialized = MutableStateFlow(false)
     private val busy = MutableStateFlow(false)
+    private val unlockedSession = MutableStateFlow(false)
+    private val safetySnapshotAvailable = MutableStateFlow(false)
+    private val backupFilesFlow = MutableStateFlow<List<LocalBackupFileInfo>>(emptyList())
+    private var suppressAutoLockOnce: Boolean = false
+
+    private val _errorEvents = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val errorEvents: SharedFlow<String> = _errorEvents.asSharedFlow()
 
     init {
         viewModelScope.launch {
-            repository.ensureInitialTargets()
+            runCatching {
+                repository.ensureInitialTargets()
+                safetySnapshotAvailable.value = BackupService.hasSafetySnapshot(getApplication())
+                backupFilesFlow.value = BackupFileManager.listBackupFiles(getApplication())
+            }.onFailure { err ->
+                _errorEvents.tryEmit("ডেটা লোড করতে সমস্যা হয়েছে: ${err.message ?: "অজানা ত্রুটি"}")
+            }
             initialized.value = true
         }
     }
@@ -378,17 +415,49 @@ class TrackerViewModel(application: Application) : AndroidViewModel(application)
     private val extraDataFlow = combine(
         repository.liftingBatches,
         repository.offerActions,
-        repository.scanHistory
-    ) { liftings, actions, scans ->
-        ExtraDataBundle(liftings, actions, scans)
+        repository.scanHistory,
+        repository.monthlyTargetHistory,
+        repository.stockItems
+    ) { liftings, actions, scans, monthlyHistory, stockItems ->
+        ExtraDataBundle(liftings, actions, scans, monthlyHistory, stockItems)
+    }
+
+    private val waveBPart1Flow = combine(
+        repository.customers,
+        repository.staffMembers,
+        repository.policyDocuments,
+        repository.bankReconciliations,
+        repository.reminders
+    ) { customers, staff, docs, recs, reminders ->
+        WaveBPart1Bundle(customers, staff, docs, recs, reminders)
+    }
+
+    private val waveBPart2Flow = combine(
+        repository.auditLogs,
+        repository.cashBookEntries,
+        repository.appPreferences,
+        backupFilesFlow
+    ) { logs, cash, appPrefs, files ->
+        WaveBPart2Bundle(logs, cash, appPrefs, files)
+    }
+
+    private val securityAndPrefsFlow = combine(
+        repository.shopProfile,
+        repository.pinLockState,
+        repository.lastBackupAtMillis,
+        unlockedSession,
+        safetySnapshotAvailable
+    ) { profile, pinState, lastBackup, unlocked, hasSnap ->
+        SecurityAndPrefsBundle(profile, pinState, lastBackup, unlocked, hasSnap)
     }
 
     val uiState: StateFlow<TrackerUiState> = combine(
         baseDataFlow,
         repository.installmentSales,
         extraDataFlow,
-        repository.shopProfile,
-        repository.lastBackupAtMillis,
+        waveBPart1Flow,
+        waveBPart2Flow,
+        securityAndPrefsFlow,
         initialized,
         busy
     ) { values ->
@@ -396,12 +465,16 @@ class TrackerViewModel(application: Application) : AndroidViewModel(application)
         @Suppress("UNCHECKED_CAST")
         val sales = values[1] as List<InstallmentSale>
         val extra = values[2] as ExtraDataBundle
-        val profile = values[3] as ShopProfile
-        val lastBackup = values[4] as Long?
-        val isInit = values[5] as Boolean
-        val isBusy = values[6] as Boolean
+        val wb1 = values[3] as WaveBPart1Bundle
+        val wb2 = values[4] as WaveBPart2Bundle
+        val sec = values[5] as SecurityAndPrefsBundle
+        val isInit = values[6] as Boolean
+        val isBusy = values[7] as Boolean
+        val isUnlocked = !sec.pinLockState.enabled || sec.unlockedSession
         TrackerUiState(
             targets = data.targets,
+            monthlyTargetHistory = extra.monthlyHistory,
+            stockItems = extra.stockItems,
             policyNotes = data.policyNotes,
             incentives = data.incentives,
             claims = data.claims,
@@ -410,8 +483,20 @@ class TrackerViewModel(application: Application) : AndroidViewModel(application)
             scanHistory = extra.scanHistory,
             liftingBatches = extra.liftingBatches,
             offerActions = extra.offerActions,
-            shopProfile = profile,
-            lastBackupAtMillis = lastBackup,
+            customers = wb1.customers,
+            staffMembers = wb1.staffMembers,
+            policyDocuments = wb1.policyDocuments,
+            bankReconciliations = wb1.bankReconciliations,
+            reminders = wb1.reminders,
+            auditLogs = wb2.auditLogs,
+            cashBookEntries = wb2.cashBookEntries,
+            appPrefs = wb2.appPrefs,
+            backupFiles = wb2.backupFiles,
+            shopProfile = sec.shopProfile,
+            pinLockState = sec.pinLockState,
+            isUnlocked = isUnlocked,
+            lastBackupAtMillis = sec.lastBackupAtMillis,
+            hasSafetySnapshot = sec.hasSafetySnapshot,
             isLoading = !isInit,
             databaseAvailable = true,
             isBusy = isBusy
@@ -433,23 +518,154 @@ class TrackerViewModel(application: Application) : AndroidViewModel(application)
     private data class ExtraDataBundle(
         val liftingBatches: List<LiftingBatch>,
         val offerActions: List<OfferAction>,
-        val scanHistory: List<ScanHistoryRecord>
+        val scanHistory: List<ScanHistoryRecord>,
+        val monthlyHistory: List<MonthlyTargetSnapshot>,
+        val stockItems: List<StockItem>
     )
 
-    fun updateTarget(brandId: String, target: BrandTarget) {
+    private data class WaveBPart1Bundle(
+        val customers: List<CustomerProfile>,
+        val staffMembers: List<StaffMember>,
+        val policyDocuments: List<PolicyDocument>,
+        val bankReconciliations: List<BankReconciliationEntry>,
+        val reminders: List<ReminderItem>
+    )
+
+    private data class WaveBPart2Bundle(
+        val auditLogs: List<AuditLogEntry>,
+        val cashBookEntries: List<CashBookEntry>,
+        val appPrefs: AppPreferences,
+        val backupFiles: List<LocalBackupFileInfo>
+    )
+
+    private data class SecurityAndPrefsBundle(
+        val shopProfile: ShopProfile,
+        val pinLockState: PinLockState,
+        val lastBackupAtMillis: Long?,
+        val unlockedSession: Boolean,
+        val hasSafetySnapshot: Boolean
+    )
+
+    private fun launchMutation(
+        errorLabel: String = "কাজটি সম্পন্ন করা যায়নি",
+        refreshSafetySnapshot: Boolean = false,
+        block: suspend () -> Unit
+    ) {
         viewModelScope.launch {
+            runCatching {
+                block()
+                if (refreshSafetySnapshot) {
+                    writeRollingSnapshot()
+                }
+            }.onFailure { err ->
+                _errorEvents.tryEmit("$errorLabel: ${err.message ?: "ডাটাবেজ ত্রুটি"}")
+            }
+        }
+    }
+
+    private suspend fun writeRollingSnapshot(preRestore: Boolean = false) {
+        val ctx = getApplication<Application>().applicationContext
+        val s = uiState.value
+        runCatching {
+            BackupService.writeSafetySnapshotFile(
+                context = ctx,
+                targets = s.targets,
+                incentives = s.incentives,
+                claims = s.claims,
+                sales = s.installmentSales,
+                policyNotes = s.policyNotes,
+                dailySales = s.dailySales,
+                scanHistory = s.scanHistory,
+                liftingBatches = s.liftingBatches,
+                offerActions = s.offerActions,
+                monthlyTargets = s.monthlyTargetHistory,
+                stockItems = s.stockItems,
+                shopProfile = s.shopProfile,
+                customers = s.customers,
+                staffMembers = s.staffMembers,
+                policyDocuments = s.policyDocuments,
+                bankReconciliations = s.bankReconciliations,
+                reminders = s.reminders,
+                auditLogs = s.auditLogs,
+                cashBookEntries = s.cashBookEntries,
+                appPreferences = s.appPrefs,
+                appVersion = APP_VERSION,
+                preRestore = preRestore
+            )
+            safetySnapshotAvailable.value = true
+            backupFilesFlow.value = BackupFileManager.listBackupFiles(ctx)
+        }
+    }
+
+    fun updateTarget(brandId: String, target: BrandTarget) {
+        launchMutation("টার্গেট সেভ করা যায়নি") {
             repository.saveTarget(target.copy(brandId = brandId))
         }
     }
 
     fun incrementTargetAchieved(brandId: String, delta: Int = 1) {
-        viewModelScope.launch {
+        launchMutation("টার্গেট আপডেট করা যায়নি") {
             repository.adjustBrandTargetAchieved(brandId, delta, 0.0)
         }
     }
 
-    fun saveBrandPolicyNote(brandId: String, note: String) {
+    fun archiveCurrentMonthAndStartNext(
+        archivedMonthLabel: String,
+        nextMonthLabel: String,
+        carryOverTargets: Boolean,
+        onDone: (Result<Unit>) -> Unit = {}
+    ) {
         viewModelScope.launch {
+            val res = runCatching {
+                writeRollingSnapshot(preRestore = true)
+                repository.archiveCurrentMonthAndStartNext(
+                    archivedMonthLabel = archivedMonthLabel,
+                    nextMonthLabel = nextMonthLabel,
+                    carryOverTargets = carryOverTargets
+                )
+            }
+            res.onFailure { _errorEvents.tryEmit("মাস সংরক্ষণ ব্যর্থ হয়েছে: ${it.message}") }
+            onDone(res)
+        }
+    }
+
+    fun deleteArchivedMonth(monthLabel: String) {
+        launchMutation("পুরনো মাসের হিসাব মোছা যায়নি") {
+            repository.deleteArchivedMonth(monthLabel)
+        }
+    }
+
+    fun saveStockItem(item: StockItem) {
+        launchMutation("স্টক সেভ করা যায়নি", refreshSafetySnapshot = true) {
+            repository.saveStockItem(item)
+        }
+    }
+
+    fun saveStockItemsBatch(
+        items: List<StockItem>,
+        onDone: (Result<Int>) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val res = runCatching {
+                repository.saveStockItemsBatch(items)
+                writeRollingSnapshot()
+                items.size
+            }
+            res.onFailure { err ->
+                _errorEvents.tryEmit("ব্যাচ স্টক সেভ করা যায়নি: ${err.message ?: "ডাটাবেজ ত্রুটি"}")
+            }
+            onDone(res)
+        }
+    }
+
+    fun removeStockItem(id: String) {
+        launchMutation("স্টক মোছা যায়নি") {
+            repository.removeStockItem(id)
+        }
+    }
+
+    fun saveBrandPolicyNote(brandId: String, note: String) {
+        launchMutation("পলিসি নোট সেভ করা যায়নি") {
             repository.savePolicyNote(
                 BrandPolicyNote(
                     brandId = brandId,
@@ -461,127 +677,364 @@ class TrackerViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun saveIncentive(rule: IncentiveRule) {
-        viewModelScope.launch {
+        launchMutation("ইনসেনটিভ নিয়ম সেভ করা যায়নি") {
             repository.saveIncentive(rule)
         }
     }
 
     fun removeIncentive(id: String) {
-        viewModelScope.launch {
+        launchMutation("ইনসেনটিভ নিয়ম মোছা যায়নি") {
             repository.removeIncentive(id)
         }
     }
 
     fun saveClaim(claim: Claim) {
-        viewModelScope.launch {
+        launchMutation("ক্লেইম সেভ করা যায়নি", refreshSafetySnapshot = true) {
             repository.saveClaim(claim)
         }
     }
 
     fun setClaimStatus(id: String, status: ClaimStatus) {
-        viewModelScope.launch {
+        launchMutation("ক্লেইম স্ট্যাটাস পরিবর্তন হয়নি") {
             repository.setClaimStatus(id, status)
         }
     }
 
     fun removeClaim(id: String) {
-        viewModelScope.launch {
+        launchMutation("ক্লেইম মোছা যায়নি") {
             repository.removeClaim(id)
         }
     }
 
-    fun saveDailySale(sale: DailySale, syncTarget: Boolean = true) {
+    fun saveDailySale(
+        sale: DailySale,
+        syncTarget: Boolean = true,
+        stockIdHint: String? = null
+    ) {
+        launchMutation("দৈনিক বিক্রি সেভ করা যায়নি", refreshSafetySnapshot = true) {
+            repository.saveDailySale(sale, syncTarget, stockIdHint)
+        }
+    }
+
+    fun saveDailySalesBatch(
+        sales: List<DailySale>,
+        syncTarget: Boolean = true,
+        stockIdHintsBySaleId: Map<String, String> = emptyMap(),
+        onDone: (Result<List<DailySale>>) -> Unit = {}
+    ) {
         viewModelScope.launch {
-            repository.saveDailySale(sale, syncTarget)
+            val res = runCatching {
+                repository.saveDailySalesBatch(sales, syncTarget, stockIdHintsBySaleId)
+                writeRollingSnapshot()
+                sales
+            }
+            res.onFailure { err ->
+                _errorEvents.tryEmit("মাল্টি প্রোডাক্ট বিক্রি সেভ হয়নি: ${err.message ?: "ডাটাবেজ ত্রুটি"}")
+            }
+            onDone(res)
         }
     }
 
     fun removeDailySale(id: String) {
-        viewModelScope.launch {
+        launchMutation("দৈনিক বিক্রি মোছা যায়নি", refreshSafetySnapshot = true) {
             repository.removeDailySale(id)
         }
     }
 
-    fun saveInstallmentSale(sale: InstallmentSale, syncTarget: Boolean = false) {
-        viewModelScope.launch {
-            repository.saveInstallmentSale(sale, syncTarget)
+    fun saveInstallmentSale(
+        sale: InstallmentSale,
+        syncTarget: Boolean = false,
+        stockIdHint: String? = null
+    ) {
+        launchMutation("কিস্তি বিক্রি সেভ করা যায়নি", refreshSafetySnapshot = true) {
+            repository.saveInstallmentSale(sale, syncTarget, stockIdHint)
         }
     }
 
     fun removeInstallmentSale(id: String) {
-        viewModelScope.launch {
+        launchMutation("কিস্তি বিক্রি মোছা যায়নি", refreshSafetySnapshot = true) {
             repository.removeInstallmentSale(id)
         }
     }
 
     fun recordSettlementReceipt(saleId: String, receipt: SettlementReceipt) {
-        viewModelScope.launch {
+        launchMutation("রিসিট সেভ করা যায়নি", refreshSafetySnapshot = true) {
             repository.recordSettlementReceipt(saleId, receipt)
         }
     }
 
     fun removeSettlementReceipt(saleId: String, receiptId: String) {
-        viewModelScope.launch {
+        launchMutation("রিসিট মোছা যায়নি") {
             repository.removeSettlementReceipt(saleId, receiptId)
         }
     }
 
     fun saveShopProfile(profile: ShopProfile) {
-        viewModelScope.launch {
+        launchMutation("দোকানের প্রোফাইল সেভ করা যায়নি") {
             repository.saveShopProfile(profile)
         }
     }
 
+    fun setPin(pin: String, onDone: (Result<Unit>) -> Unit) {
+        viewModelScope.launch {
+            val res = runCatching {
+                repository.setPin(pin)
+                unlockedSession.value = true
+            }
+            res.onFailure { _errorEvents.tryEmit("পিন সেট করা যায়নি: ${it.message}") }
+            onDone(res)
+        }
+    }
+
+    fun verifyPin(pin: String, onResult: (TrackerRepository.PinVerifyResult) -> Unit) {
+        viewModelScope.launch {
+            val res = runCatching {
+                repository.verifyPin(pin)
+            }.getOrElse {
+                _errorEvents.tryEmit("পিন যাচাই করতে সমস্যা হয়েছে")
+                TrackerRepository.PinVerifyResult.Invalid(0)
+            }
+            if (res is TrackerRepository.PinVerifyResult.Success) {
+                unlockedSession.value = true
+            }
+            onResult(res)
+        }
+    }
+
+    fun disablePin(onDone: (Result<Unit>) -> Unit = {}) {
+        viewModelScope.launch {
+            val res = runCatching {
+                repository.disablePin()
+                unlockedSession.value = true
+            }
+            res.onFailure { _errorEvents.tryEmit("পিন বন্ধ করা যায়নি: ${it.message}") }
+            onDone(res)
+        }
+    }
+
+    fun lockAppNow() {
+        if (uiState.value.pinLockState.enabled) {
+            unlockedSession.value = false
+        }
+    }
+
+    fun suppressAutoLockOnce() {
+        suppressAutoLockOnce = true
+    }
+
+    fun onAppBackgrounded() {
+        val s = uiState.value
+        if (s.pinLockState.enabled && s.appPrefs.autoLockOnBackground && !suppressAutoLockOnce) {
+            unlockedSession.value = false
+        }
+        suppressAutoLockOnce = false
+    }
+
     fun clearAllData(onDone: () -> Unit) {
         viewModelScope.launch {
-            repository.clearAllData()
-            onDone()
+            runCatching {
+                writeRollingSnapshot(preRestore = true)
+                repository.clearAllData()
+                onDone()
+            }.onFailure { err ->
+                _errorEvents.tryEmit("রিসেট করা যায়নি: ${err.message}")
+            }
         }
     }
 
     fun saveScanRecord(record: ScanHistoryRecord) {
-        viewModelScope.launch {
+        launchMutation("স্ক্যান রেকর্ড সেভ করা যায়নি") {
             repository.saveScanRecord(record)
         }
     }
 
     fun removeScanRecord(id: String) {
-        viewModelScope.launch {
+        launchMutation("স্ক্যান রেকর্ড মোছা যায়নি") {
             repository.removeScanRecord(id)
         }
     }
 
     fun clearScanHistory() {
-        viewModelScope.launch {
+        launchMutation("স্ক্যান হিস্ট্রি পরিষ্কার হয়নি") {
             repository.clearScanHistory()
         }
     }
 
     fun saveLiftingBatch(batch: LiftingBatch) {
-        viewModelScope.launch {
+        launchMutation("লিফটিং ব্যাচ সেভ করা যায়নি", refreshSafetySnapshot = true) {
             repository.saveLiftingBatch(batch)
         }
     }
 
     fun removeLiftingBatch(id: String) {
-        viewModelScope.launch {
+        launchMutation("লিফটিং ব্যাচ মোছা যায়নি") {
             repository.removeLiftingBatch(id)
         }
     }
 
     fun saveOfferAction(action: OfferAction) {
-        viewModelScope.launch {
+        launchMutation("অফার অ্যাকশন সেভ করা যায়নি") {
             repository.saveOfferAction(action)
         }
     }
 
     fun removeOfferAction(id: String) {
-        viewModelScope.launch {
+        launchMutation("অফার অ্যাকশন মোছা যায়নি") {
             repository.removeOfferAction(id)
         }
     }
 
-    fun backupJson(onResult: (Result<String>) -> Unit) {
+    fun saveCustomerProfile(profile: CustomerProfile) {
+        launchMutation("গ্রাহকের তথ্য সেভ করা যায়নি") {
+            repository.saveCustomerProfile(profile)
+        }
+    }
+
+    fun removeCustomerProfile(id: String) {
+        launchMutation("গ্রাহকের প্রোফাইল মোছা যায়নি") {
+            repository.removeCustomerProfile(id)
+        }
+    }
+
+    fun saveStaffMember(member: StaffMember) {
+        launchMutation("স্টাফ/রিটেইলার সেভ করা যায়নি") {
+            repository.saveStaffMember(member)
+        }
+    }
+
+    fun removeStaffMember(id: String) {
+        launchMutation("স্টাফ/রিটেইলার মোছা যায়নি") {
+            repository.removeStaffMember(id)
+        }
+    }
+
+    fun savePolicyDocument(doc: PolicyDocument) {
+        launchMutation("পলিসি সেভ করা যায়নি") {
+            repository.savePolicyDocument(doc)
+        }
+    }
+
+    fun removePolicyDocument(id: String) {
+        launchMutation("পলিসি মোছা যায়নি") {
+            repository.removePolicyDocument(id)
+        }
+    }
+
+    fun saveBankReconciliation(entry: BankReconciliationEntry) {
+        launchMutation("ব্যাংক মিলান সেভ করা যায়নি") {
+            repository.saveBankReconciliation(entry)
+        }
+    }
+
+    fun removeBankReconciliation(id: String) {
+        launchMutation("ব্যাংক মিলান মোছা যায়নি") {
+            repository.removeBankReconciliation(id)
+        }
+    }
+
+    fun saveReminder(item: ReminderItem) {
+        launchMutation("রিমাইন্ডার সেভ করা যায়নি") {
+            repository.saveReminder(item)
+        }
+    }
+
+    fun removeReminder(id: String) {
+        launchMutation("রিমাইন্ডার মোছা যায়নি") {
+            repository.removeReminder(id)
+        }
+    }
+
+    fun saveCashBookEntry(entry: CashBookEntry) {
+        launchMutation("ক্যাশ বুক এন্ট্রি সেভ করা যায়নি") {
+            repository.saveCashBookEntry(entry)
+        }
+    }
+
+    fun removeCashBookEntry(id: String) {
+        launchMutation("ক্যাশ বুক এন্ট্রি মোছা যায়নি") {
+            repository.removeCashBookEntry(id)
+        }
+    }
+
+    fun clearAuditLogs() {
+        launchMutation("অডিট লগ পরিষ্কার হয়নি") {
+            repository.clearAuditLogs()
+        }
+    }
+
+    fun setThemeMode(mode: AppThemeMode) {
+        launchMutation("থিম পরিবর্তন করা যায়নি") {
+            repository.updateAppPreferences { it.copy(themeMode = mode) }
+        }
+    }
+
+    fun setLanguage(language: AppLanguage) {
+        launchMutation("ভাষা পরিবর্তন করা যায়নি") {
+            repository.updateAppPreferences { it.copy(language = language) }
+        }
+    }
+
+    fun setAutoLockOnBackground(enabled: Boolean) {
+        launchMutation("অটো-লক সেটিংস আপডেট হয়নি") {
+            repository.updateAppPreferences { it.copy(autoLockOnBackground = enabled) }
+        }
+    }
+
+    fun switchActiveStaffRole(staffName: String, role: UserRole) {
+        launchMutation("রোল পরিবর্তন করা যায়নি") {
+            repository.updateAppPreferences {
+                it.copy(
+                    activeStaffName = staffName.trim().ifBlank { "মালিক" },
+                    activeRole = role
+                )
+            }
+        }
+    }
+
+    fun refreshBackupFiles() {
+        val ctx = getApplication<Application>().applicationContext
+        viewModelScope.launch {
+            backupFilesFlow.value = BackupFileManager.listBackupFiles(ctx)
+            safetySnapshotAvailable.value = BackupService.hasSafetySnapshot(ctx)
+        }
+    }
+
+    fun deleteLocalBackupFile(path: String, onDone: (Boolean) -> Unit = {}) {
+        val ctx = getApplication<Application>().applicationContext
+        viewModelScope.launch {
+            val ok = BackupFileManager.deleteFile(path)
+            backupFilesFlow.value = BackupFileManager.listBackupFiles(ctx)
+            safetySnapshotAvailable.value = BackupService.hasSafetySnapshot(ctx)
+            onDone(ok)
+        }
+    }
+
+    fun shareLocalBackupFile(path: String, mimeType: String = "application/json", title: String = "Firoza Backup") {
+        val ctx = getApplication<Application>().applicationContext
+        suppressAutoLockOnce()
+        runCatching {
+            BackupService.shareFile(ctx, java.io.File(path), mimeType, title)
+        }.onFailure {
+            _errorEvents.tryEmit("ফাইল শেয়ার করা যায়নি: ${it.message}")
+        }
+    }
+
+    fun readBackupFromLocalPath(path: String, onOutcome: (Result<BackupReadOutcome>) -> Unit) {
+        viewModelScope.launch {
+            val res = runCatching {
+                val text = BackupFileManager.readFileText(path)
+                if (SecurityUtils.isEncryptedBackup(text)) {
+                    BackupReadOutcome.PasswordRequired(text)
+                } else {
+                    val parsed = BackupService.parseAndValidateBackup(text, wasEncrypted = false).getOrThrow()
+                    BackupReadOutcome.Ready(parsed)
+                }
+            }
+            onOutcome(res)
+        }
+    }
+
+    fun backupJson(password: String? = null, onResult: (Result<String>) -> Unit) {
         if (busy.value) return
         val ctx = getApplication<Application>().applicationContext
         val state = uiState.value
@@ -599,14 +1052,80 @@ class TrackerViewModel(application: Application) : AndroidViewModel(application)
                     scanHistory = state.scanHistory,
                     liftingBatches = state.liftingBatches,
                     offerActions = state.offerActions,
-                    appVersion = APP_VERSION
+                    monthlyTargets = state.monthlyTargetHistory,
+                    stockItems = state.stockItems,
+                    shopProfile = state.shopProfile,
+                    customers = state.customers,
+                    staffMembers = state.staffMembers,
+                    policyDocuments = state.policyDocuments,
+                    bankReconciliations = state.bankReconciliations,
+                    reminders = state.reminders,
+                    auditLogs = state.auditLogs,
+                    cashBookEntries = state.cashBookEntries,
+                    appPreferences = state.appPrefs,
+                    appVersion = APP_VERSION,
+                    password = password?.takeIf { it.isNotBlank() }
                 )
                 repository.markBackupDone()
+                backupFilesFlow.value = BackupFileManager.listBackupFiles(ctx)
+                val label = if (!password.isNullOrBlank()) {
+                    "${state.shopProfile.shopName} — পাসওয়ার্ড-সুরক্ষিত ব্যাকআপ"
+                } else {
+                    "${state.shopProfile.shopName} — সম্পূর্ণ ডেটা ব্যাকআপ (এই ফাইল দিয়ে রিস্টোর করা যাবে)"
+                }
+                suppressAutoLockOnce()
                 BackupService.shareFile(
                     context = ctx,
                     file = file,
                     mimeType = "application/json",
-                    text = "${state.shopProfile.shopName} — সম্পূর্ণ ডেটা ব্যাকআপ (এই ফাইল দিয়ে রিস্টোর করা যাবে)"
+                    text = label
+                )
+                file.name
+            }
+            busy.value = false
+            onResult(res)
+        }
+    }
+
+    fun exportSyncPackage(onResult: (Result<String>) -> Unit) {
+        if (busy.value) return
+        val ctx = getApplication<Application>().applicationContext
+        val state = uiState.value
+        viewModelScope.launch {
+            busy.value = true
+            val res = runCatching {
+                val file = BackupService.createSyncPackageFile(
+                    context = ctx,
+                    targets = state.targets,
+                    incentives = state.incentives,
+                    claims = state.claims,
+                    sales = state.installmentSales,
+                    policyNotes = state.policyNotes,
+                    dailySales = state.dailySales,
+                    scanHistory = state.scanHistory,
+                    liftingBatches = state.liftingBatches,
+                    offerActions = state.offerActions,
+                    monthlyTargets = state.monthlyTargetHistory,
+                    stockItems = state.stockItems,
+                    shopProfile = state.shopProfile,
+                    customers = state.customers,
+                    staffMembers = state.staffMembers,
+                    policyDocuments = state.policyDocuments,
+                    bankReconciliations = state.bankReconciliations,
+                    reminders = state.reminders,
+                    auditLogs = state.auditLogs,
+                    cashBookEntries = state.cashBookEntries,
+                    appPreferences = state.appPrefs,
+                    appVersion = APP_VERSION
+                )
+                repository.markSyncTransferDone("সিংক প্যাকেজ তৈরি: ${file.name}")
+                backupFilesFlow.value = BackupFileManager.listBackupFiles(ctx)
+                suppressAutoLockOnce()
+                BackupService.shareFile(
+                    context = ctx,
+                    file = file,
+                    mimeType = "application/json",
+                    text = "${state.shopProfile.shopName} — ডিভাইস-টু-ডিভাইস সিংক প্যাকেজ"
                 )
                 file.name
             }
@@ -624,6 +1143,8 @@ class TrackerViewModel(application: Application) : AndroidViewModel(application)
             val res = runCatching {
                 val file = BackupService.createDatabaseCopyFile(ctx)
                 repository.markBackupDone()
+                backupFilesFlow.value = BackupFileManager.listBackupFiles(ctx)
+                suppressAutoLockOnce()
                 BackupService.shareFile(
                     context = ctx,
                     file = file,
@@ -637,19 +1158,26 @@ class TrackerViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun exportDailySalesCsv(onResult: (Result<String>) -> Unit) {
+    private fun launchCsvShare(
+        prefix: String,
+        title: String,
+        csvBuilder: (TrackerUiState) -> String,
+        onResult: (Result<String>) -> Unit
+    ) {
         if (busy.value) return
         val ctx = getApplication<Application>().applicationContext
-        val csv = uiState.value.dailySalesCsv()
+        val csv = csvBuilder(uiState.value)
         viewModelScope.launch {
             busy.value = true
             val res = runCatching {
-                val file = BackupService.createCsvFile(ctx, "firoza_daily_sales", csv)
+                val file = BackupService.createCsvFile(ctx, prefix, csv)
+                backupFilesFlow.value = BackupFileManager.listBackupFiles(ctx)
+                suppressAutoLockOnce()
                 BackupService.shareFile(
                     context = ctx,
                     file = file,
                     mimeType = "text/csv",
-                    text = "দৈনিক বিক্রি খাতা (CSV)"
+                    text = title
                 )
                 file.name
             }
@@ -658,85 +1186,68 @@ class TrackerViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun exportCsv(onResult: (Result<String>) -> Unit) {
-        if (busy.value) return
-        val ctx = getApplication<Application>().applicationContext
-        val csv = uiState.value.installmentCsv()
-        viewModelScope.launch {
-            busy.value = true
-            val res = runCatching {
-                val file = BackupService.createCsvFile(ctx, "firoza_installments", csv)
-                BackupService.shareFile(
-                    context = ctx,
-                    file = file,
-                    mimeType = "text/csv",
-                    text = "কিস্তি বিক্রির হিসাব (CSV)"
-                )
-                file.name
-            }
-            busy.value = false
-            onResult(res)
-        }
+    fun exportDailySalesCsv(onResult: (Result<String>) -> Unit) =
+        launchCsvShare("firoza_daily_sales", "দৈনিক বিক্রি খাতা (CSV)", { it.dailySalesCsv() }, onResult)
+
+    fun exportCsv(onResult: (Result<String>) -> Unit) =
+        launchCsvShare("firoza_installments", "কিস্তি বিক্রির হিসাব (CSV)", { it.installmentCsv() }, onResult)
+
+    fun exportScanHistoryCsv(onResult: (Result<String>) -> Unit) =
+        launchCsvShare("firoza_scan_history", "বারকোড ও IMEI স্ক্যান হিস্ট্রি (CSV)", { it.scanHistoryCsv() }, onResult)
+
+    fun exportProfitLossCsv(onResult: (Result<String>) -> Unit) =
+        launchCsvShare("firoza_profit_loss", "লাভ-ক্ষতি, লিফটিং ও অফার অ্যাকশন রিপোর্ট (CSV)", { it.profitLossCsv() }, onResult)
+
+    fun exportCashBookCsv(includeSalesAuto: Boolean = true, onResult: (Result<String>) -> Unit) =
+        launchCsvShare("firoza_cashbook", "ক্যাশ বুক লেজার (CSV)", { it.cashBookCsv(includeSalesAuto) }, onResult)
+
+    fun exportAuditLogCsv(onResult: (Result<String>) -> Unit) =
+        launchCsvShare("firoza_audit_log", "অডিট লগ (CSV)", { it.auditLogCsv() }, onResult)
+
+    fun exportCustomersCsv(onResult: (Result<String>) -> Unit) =
+        launchCsvShare("firoza_customers", "গ্রাহক তালিকা ও লেজার (CSV)", { it.customersCsv() }, onResult)
+
+    fun exportReconciliationCsv(onResult: (Result<String>) -> Unit) =
+        launchCsvShare("firoza_bank_reconciliation", "ব্যাংক-মিলান রিপোর্ট (CSV)", { it.reconciliationCsv() }, onResult)
+
+    sealed interface BackupReadOutcome {
+        data class Ready(val backup: ParsedBackup) : BackupReadOutcome
+        data class PasswordRequired(val rawEncryptedText: String) : BackupReadOutcome
     }
 
-    fun exportScanHistoryCsv(onResult: (Result<String>) -> Unit) {
-        if (busy.value) return
-        val ctx = getApplication<Application>().applicationContext
-        val csv = uiState.value.scanHistoryCsv()
-        viewModelScope.launch {
-            busy.value = true
-            val res = runCatching {
-                val file = BackupService.createCsvFile(ctx, "firoza_scan_history", csv)
-                BackupService.shareFile(
-                    context = ctx,
-                    file = file,
-                    mimeType = "text/csv",
-                    text = "বারকোড ও IMEI স্ক্যান হিস্ট্রি (CSV)"
-                )
-                file.name
-            }
-            busy.value = false
-            onResult(res)
-        }
-    }
-
-    fun exportProfitLossCsv(onResult: (Result<String>) -> Unit) {
-        if (busy.value) return
-        val ctx = getApplication<Application>().applicationContext
-        val csv = uiState.value.profitLossCsv()
-        viewModelScope.launch {
-            busy.value = true
-            val res = runCatching {
-                val file = BackupService.createCsvFile(ctx, "firoza_profit_loss", csv)
-                BackupService.shareFile(
-                    context = ctx,
-                    file = file,
-                    mimeType = "text/csv",
-                    text = "লাভ-ক্ষতি, লিফটিং ও অফার অ্যাকশন রিপোর্ট (CSV)"
-                )
-                file.name
-            }
-            busy.value = false
-            onResult(res)
-        }
-    }
-
-    fun readBackupFromUri(uri: Uri, onParsed: (Result<ParsedBackup>) -> Unit) {
+    fun readBackupFromUri(uri: Uri, onOutcome: (Result<BackupReadOutcome>) -> Unit) {
         val ctx = getApplication<Application>().applicationContext
         viewModelScope.launch {
             val res = runCatching {
                 val text = BackupService.readTextFromUri(ctx, uri)
-                BackupService.parseAndValidateBackup(text).getOrThrow()
+                if (SecurityUtils.isEncryptedBackup(text)) {
+                    BackupReadOutcome.PasswordRequired(text)
+                } else {
+                    val parsed = BackupService.parseAndValidateBackup(text, wasEncrypted = false).getOrThrow()
+                    BackupReadOutcome.Ready(parsed)
+                }
             }
-            onParsed(res)
+            onOutcome(res)
         }
     }
 
-    fun restoreParsedBackup(backup: ParsedBackup, onDone: (Result<Unit>) -> Unit) {
+    fun unlockEncryptedBackup(rawText: String, password: String, onResult: (Result<ParsedBackup>) -> Unit) {
+        viewModelScope.launch {
+            val res = BackupService.parseBackupText(rawText, password)
+            onResult(res)
+        }
+    }
+
+    fun restoreParsedBackup(
+        backup: ParsedBackup,
+        restoreMode: RestoreMode = RestoreMode.MERGE,
+        onDone: (Result<Unit>) -> Unit
+    ) {
         if (busy.value) return
         viewModelScope.launch {
             busy.value = true
             val res = runCatching {
+                writeRollingSnapshot(preRestore = true)
                 repository.importAll(
                     targets = backup.targets,
                     incentives = backup.incentives,
@@ -746,11 +1257,35 @@ class TrackerViewModel(application: Application) : AndroidViewModel(application)
                     dailySalesList = backup.dailySales,
                     scanHistoryList = backup.scanHistory,
                     liftingBatchesList = backup.liftingBatches,
-                    offerActionsList = backup.offerActions
+                    offerActionsList = backup.offerActions,
+                    monthlyTargetsList = backup.monthlyTargets,
+                    stockItemsList = backup.stockItems,
+                    shopProfileToRestore = backup.shopProfile,
+                    customersList = backup.customers,
+                    staffList = backup.staffMembers,
+                    policyDocsList = backup.policyDocuments,
+                    reconciliationsList = backup.bankReconciliations,
+                    remindersList = backup.reminders,
+                    auditLogsList = backup.auditLogs,
+                    cashBookList = backup.cashBookEntries,
+                    appPrefsToRestore = backup.appPreferences,
+                    restoreMode = restoreMode
                 )
             }
             busy.value = false
             onDone(res)
+        }
+    }
+
+    fun loadLatestSafetySnapshot(onParsed: (Result<ParsedBackup>) -> Unit) {
+        val ctx = getApplication<Application>().applicationContext
+        viewModelScope.launch {
+            val res = runCatching {
+                val text = BackupService.getLatestSafetySnapshotText(ctx)
+                    ?: throw IllegalStateException("কোনো অটো সেফটি স্ন্যাপশট পাওয়া যায়নি।")
+                BackupService.parseAndValidateBackup(text).getOrThrow()
+            }
+            onParsed(res)
         }
     }
 }

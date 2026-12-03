@@ -19,6 +19,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.AccountBalance
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.TrendingUp
 import androidx.compose.material3.ButtonDefaults
@@ -71,7 +74,10 @@ private enum class ChartMetric(val label: String) {
 fun ReportsScreen(
     state: TrackerUiState,
     onBack: () -> Unit,
-    onOpenProfitLoss: () -> Unit = {}
+    onOpenProfitLoss: () -> Unit = {},
+    onOpenAnalytics: () -> Unit = {},
+    onOpenCashBook: () -> Unit = {},
+    onOpenBankReconciliation: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var chartMetric by remember { mutableStateOf(ChartMetric.QTY) }
@@ -159,6 +165,55 @@ fun ReportsScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilledTonalButton(
+                        onClick = onOpenAnalytics,
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = AppColors.InfoSoft,
+                            contentColor = AppColors.Info
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("reports_open_analytics_button")
+                    ) {
+                        Icon(Icons.Outlined.Analytics, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("অ্যানালিটিক্স", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                    }
+                    FilledTonalButton(
+                        onClick = onOpenCashBook,
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = AppColors.SuccessSoft,
+                            contentColor = AppColors.Success
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("reports_open_cashbook_button")
+                    ) {
+                        Icon(Icons.Outlined.AccountBalanceWallet, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("ক্যাশ বুক", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                    }
+                    FilledTonalButton(
+                        onClick = onOpenBankReconciliation,
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = AppColors.PrimarySoft,
+                            contentColor = AppColors.PrimaryDark
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("reports_open_reconciliation_button")
+                    ) {
+                        Icon(Icons.Outlined.AccountBalance, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("ব্যাংক মিলান", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),

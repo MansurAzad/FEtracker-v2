@@ -22,6 +22,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -60,8 +61,11 @@ fun GlobalSearchScreen(
     onScanSearch: () -> Unit = {},
     onBack: () -> Unit,
     onOpenBrand: (String) -> Unit,
-    onOpenDailySales: () -> Unit,
+    onOpenStock: () -> Unit = {},
+    onEditDailySale: (String) -> Unit = {},
     onOpenInstallment: (String) -> Unit,
+    onOpenLiftings: () -> Unit = {},
+    onOpenOfferActions: () -> Unit = {},
     onOpenIncentives: () -> Unit,
     onOpenClaims: () -> Unit
 ) {
@@ -80,6 +84,16 @@ fun GlobalSearchScreen(
             it.name.lowercase().contains(needle) ||
                 it.nameBn.lowercase().contains(needle) ||
                 it.id.lowercase().contains(needle)
+        }
+    }
+    val matchedStock = remember(needle, state.stockItems) {
+        if (needle.isEmpty()) emptyList()
+        else state.stockItems.filter {
+            it.model.lowercase().contains(needle) ||
+                it.imei.lowercase().contains(needle) ||
+                it.variant.lowercase().contains(needle) ||
+                it.note.lowercase().contains(needle) ||
+                brandById(it.brandId).name.lowercase().contains(needle)
         }
     }
     val matchedDailySales = remember(needle, state.dailySales) {
@@ -103,6 +117,23 @@ fun GlobalSearchScreen(
                 brandById(it.brandId).name.lowercase().contains(needle)
         }
     }
+    val matchedLiftings = remember(needle, state.liftingBatches) {
+        if (needle.isEmpty()) emptyList()
+        else state.liftingBatches.filter {
+            it.title.lowercase().contains(needle) ||
+                it.modelName.lowercase().contains(needle) ||
+                it.supplierName.lowercase().contains(needle) ||
+                brandById(it.brandId).name.lowercase().contains(needle)
+        }
+    }
+    val matchedOfferActions = remember(needle, state.offerActions) {
+        if (needle.isEmpty()) emptyList()
+        else state.offerActions.filter {
+            it.title.lowercase().contains(needle) ||
+                it.periodLabel.lowercase().contains(needle) ||
+                brandById(it.brandId).name.lowercase().contains(needle)
+        }
+    }
     val matchedIncentives = remember(needle, state.incentives) {
         if (needle.isEmpty()) emptyList()
         else state.incentives.filter {
@@ -120,8 +151,11 @@ fun GlobalSearchScreen(
     }
 
     val hasResults = matchedBrands.isNotEmpty() ||
+        matchedStock.isNotEmpty() ||
         matchedDailySales.isNotEmpty() ||
         matchedInstallments.isNotEmpty() ||
+        matchedLiftings.isNotEmpty() ||
+        matchedOfferActions.isNotEmpty() ||
         matchedIncentives.isNotEmpty() ||
         matchedClaims.isNotEmpty()
 
@@ -161,7 +195,7 @@ fun GlobalSearchScreen(
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
-                    placeholder = { Text("IMEI, মডেল, ক্রেতা, ফোন, ব্র্যান্ড বা ক্লেইম লিখুন", fontSize = 13.5.sp) },
+                    placeholder = { Text("IMEI, মডেল, স্টক, ক্রেতা, লিফটিং বা ক্লেইম লিখুন", fontSize = 13.5.sp) },
                     leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
                     trailingIcon = {
                         Row {
@@ -194,7 +228,7 @@ fun GlobalSearchScreen(
                 item {
                     EmptyState(
                         title = "যেকোনো তথ্য খুঁজুন",
-                        subtitle = "মোবাইলের IMEI, মডেল, ক্রেতার নাম, ফোন নম্বর, লোন আইডি, ইনসেনটিভ বা ব্র্যান্ডের নাম লিখে দ্রুত খুঁজে বের করুন।",
+                        subtitle = "মোবাইলের IMEI, মডেল, স্টক ইনভেন্টরি, ক্রেতার নাম, ফোন নম্বর, লিফটিং, ইনসেনটিভ বা ব্র্যান্ডের নাম লিখে দ্রুত খুঁজে বের করুন।",
                         icon = Icons.Outlined.Search
                     )
                 }
@@ -202,7 +236,7 @@ fun GlobalSearchScreen(
                 item {
                     EmptyState(
                         title = "কোনো মিল পাওয়া যায়নি",
-                        subtitle = "\"$query\"-এর জন্য কোনো ব্র্যান্ড, বিক্রি, কিস্তি, ইনসেনটিভ বা ক্লেইম নেই।",
+                        subtitle = "\"$query\"-এর জন্য কোনো স্টক, ব্র্যান্ড, বিক্রি, কিস্তি, লিফটিং, ইনসেনটিভ বা ক্লেইম নেই।",
                         icon = Icons.Outlined.Search
                     )
                 }
@@ -235,6 +269,55 @@ fun GlobalSearchScreen(
                     }
                 }
 
+                if (matchedStock.isNotEmpty()) {
+                    item {
+                        Text(
+                            text = "স্টক ও IMEI ইনভেন্টরি (${matchedStock.size})",
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 15.sp,
+                            color = AppColors.TextPrimary
+                        )
+                    }
+                    items(matchedStock, key = { "search_stock_${it.id}" }) { item ->
+                        val brand = brandById(item.brandId)
+                        FirozaCard(onClick = onOpenStock) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                BrandLogo(brand = brand, size = 46.dp)
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (item.variant.isNotBlank()) "${item.model} (${item.variant})" else item.model,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 15.sp
+                                    )
+                                    Text(
+                                        text = "${brand.name}${if (item.imei.isNotBlank()) " • IMEI: ${item.imei}" else ""}",
+                                        fontSize = 12.5.sp,
+                                        color = AppColors.TextSecondary
+                                    )
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(99.dp),
+                                    color = AppColors.PrimarySoft
+                                ) {
+                                    Text(
+                                        text = item.status.labelBn,
+                                        color = AppColors.PrimaryDark,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 if (matchedDailySales.isNotEmpty()) {
                     item {
                         Text(
@@ -245,7 +328,7 @@ fun GlobalSearchScreen(
                         )
                     }
                     items(matchedDailySales, key = { "search_daily_${it.id}" }) { sale ->
-                        DailySaleCard(sale = sale, onClick = onOpenDailySales)
+                        DailySaleCard(sale = sale, onClick = { onEditDailySale(sale.id) })
                     }
                 }
 
@@ -260,6 +343,74 @@ fun GlobalSearchScreen(
                     }
                     items(matchedInstallments, key = { "search_emi_${it.id}" }) { sale ->
                         InstallmentCard(sale = sale, onClick = { onOpenInstallment(sale.id) })
+                    }
+                }
+
+                if (matchedLiftings.isNotEmpty()) {
+                    item {
+                        Text(
+                            text = "লিফটিং ব্যাচ (${matchedLiftings.size})",
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 15.sp,
+                            color = AppColors.TextPrimary
+                        )
+                    }
+                    items(matchedLiftings, key = { "search_lift_${it.id}" }) { batch ->
+                        val brand = brandById(batch.brandId)
+                        FirozaCard(onClick = onOpenLiftings) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                BrandLogo(brand = brand, size = 46.dp)
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(batch.title, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                    Text(
+                                        text = "${brand.name} • ${batch.liftedQty} পিস${if (batch.modelName.isNotBlank()) " • ${batch.modelName}" else ""}",
+                                        fontSize = 12.5.sp,
+                                        color = AppColors.TextSecondary
+                                    )
+                                }
+                                Text(Fmt.taka(batch.netInvestment), fontWeight = FontWeight.Bold, color = AppColors.PrimaryDark)
+                            }
+                        }
+                    }
+                }
+
+                if (matchedOfferActions.isNotEmpty()) {
+                    item {
+                        Text(
+                            text = "অফার ও অ্যাকশন (${matchedOfferActions.size})",
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 15.sp,
+                            color = AppColors.TextPrimary
+                        )
+                    }
+                    items(matchedOfferActions, key = { "search_action_${it.id}" }) { action ->
+                        val brand = brandById(action.brandId)
+                        FirozaCard(onClick = onOpenOfferActions) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                BrandLogo(brand = brand, size = 46.dp)
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(action.title, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                    Text(
+                                        text = "${brand.name} • ${action.status.labelBn}${if (action.periodLabel.isNotBlank()) " • ${action.periodLabel}" else ""}",
+                                        fontSize = 12.5.sp,
+                                        color = AppColors.TextSecondary
+                                    )
+                                }
+                                Text(Fmt.taka(action.expectedRewardAmount), fontWeight = FontWeight.Bold, color = AppColors.Info)
+                            }
+                        }
                     }
                 }
 
