@@ -1,5 +1,6 @@
 package com.example.data.backup
 
+import com.example.core.security.RoleAccessControl
 import com.example.data.model.AppLanguage
 import com.example.data.model.AppPreferences
 import com.example.data.model.AppThemeMode
@@ -9,6 +10,7 @@ import com.example.data.model.BankReconciliationEntry
 import com.example.data.model.CashBookEntry
 import com.example.data.model.CashEntryType
 import com.example.data.model.CustomerProfile
+import com.example.data.model.DashboardMode
 import com.example.data.model.PolicyCategory
 import com.example.data.model.PolicyDocument
 import com.example.data.model.ReconciliationStatus
@@ -34,11 +36,14 @@ data class StaffMemberDto(
     val id: String,
     val name: String,
     val phone: String = "",
+    val email: String = "",
     val role: String = UserRole.STAFF.name,
     val branchOrShop: String = "",
     val assignedBrandId: String = "",
     val active: Boolean = true,
     val note: String = "",
+    val permissionsJson: String = "",
+    val deviceTag: String = "",
     val createdAtMillis: Long = 0L
 )
 
@@ -109,17 +114,44 @@ data class AppPreferencesDto(
     val language: String = AppLanguage.BN.name,
     val autoLockOnBackground: Boolean = true,
     val activeStaffName: String = "মালিক",
-    val activeRole: String = UserRole.OWNER.name
+    val activeRole: String = UserRole.OWNER.name,
+    val preferredDashboardMode: String = DashboardMode.AUTO.name,
+    val activeStaffPermissionsJson: String = "",
+    val activeUserIsActive: Boolean = true,
+    val activeAssignedBrandId: String = ""
 )
 
 fun CustomerProfile.toDto() = CustomerProfileDto(id, name, phone, address, nidOrId, creditNote, updatedAtMillis)
 fun CustomerProfileDto.toDomain() = CustomerProfile(id, name, phone, address, nidOrId, creditNote, updatedAtMillis)
 
-fun StaffMember.toDto() = StaffMemberDto(id, name, phone, role.name, branchOrShop, assignedBrandId, active, note, createdAtMillis)
+fun StaffMember.toDto() = StaffMemberDto(
+    id = id,
+    name = name,
+    phone = phone,
+    email = email,
+    role = role.name,
+    branchOrShop = branchOrShop,
+    assignedBrandId = assignedBrandId,
+    active = active,
+    note = note,
+    permissionsJson = RoleAccessControl.encodeOverridesJson(permissionsOverride),
+    deviceTag = deviceTag,
+    createdAtMillis = createdAtMillis
+)
+
 fun StaffMemberDto.toDomain() = StaffMember(
-    id, name, phone,
-    UserRole.entries.firstOrNull { it.name == role } ?: UserRole.STAFF,
-    branchOrShop, assignedBrandId, active, note, createdAtMillis
+    id = id,
+    name = name,
+    phone = phone,
+    email = email,
+    role = UserRole.entries.firstOrNull { it.name == role } ?: UserRole.STAFF,
+    branchOrShop = branchOrShop,
+    assignedBrandId = assignedBrandId,
+    active = active,
+    note = note,
+    permissionsOverride = RoleAccessControl.decodeOverridesJson(permissionsJson),
+    deviceTag = deviceTag,
+    createdAtMillis = createdAtMillis
 )
 
 fun PolicyDocument.toDto() = PolicyDocumentDto(id, brandId, title, category.name, period, content, pinned, updatedAtMillis)
@@ -164,7 +196,11 @@ fun AppPreferences.toDto() = AppPreferencesDto(
     language = language.name,
     autoLockOnBackground = autoLockOnBackground,
     activeStaffName = activeStaffName,
-    activeRole = activeRole.name
+    activeRole = activeRole.name,
+    preferredDashboardMode = preferredDashboardMode.name,
+    activeStaffPermissionsJson = activeStaffPermissionsJson,
+    activeUserIsActive = activeUserIsActive,
+    activeAssignedBrandId = activeAssignedBrandId
 )
 
 fun AppPreferencesDto.toDomain() = AppPreferences(
@@ -172,5 +208,9 @@ fun AppPreferencesDto.toDomain() = AppPreferences(
     language = AppLanguage.entries.firstOrNull { it.name == language } ?: AppLanguage.BN,
     autoLockOnBackground = autoLockOnBackground,
     activeStaffName = activeStaffName.ifBlank { "মালিক" },
-    activeRole = UserRole.entries.firstOrNull { it.name == activeRole } ?: UserRole.OWNER
+    activeRole = UserRole.entries.firstOrNull { it.name == activeRole } ?: UserRole.OWNER,
+    preferredDashboardMode = DashboardMode.entries.firstOrNull { it.name == preferredDashboardMode } ?: DashboardMode.AUTO,
+    activeStaffPermissionsJson = activeStaffPermissionsJson,
+    activeUserIsActive = activeUserIsActive,
+    activeAssignedBrandId = activeAssignedBrandId
 )

@@ -22,18 +22,24 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountBalance
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Calculate
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.CloudDone
+import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Payments
 import androidx.compose.material.icons.outlined.PendingActions
+import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.PointOfSale
 import androidx.compose.material.icons.outlined.QrCode2
@@ -43,12 +49,13 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.TrendingDown
 import androidx.compose.material.icons.outlined.TrendingUp
 import androidx.compose.material.icons.outlined.WarningAmber
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -64,7 +71,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.core.constants.kBrands
+import com.example.core.security.AppPermission
 import com.example.core.utils.Fmt
+import com.example.data.model.CloudSyncStatus
 import com.example.ui.components.BrandCard
 import com.example.ui.components.FirozaCard
 import com.example.ui.components.StatCard
@@ -100,6 +109,11 @@ fun DashboardScreen(
     onOpenCustomers: () -> Unit = {},
     onOpenAnalytics: () -> Unit = {},
     onOpenReminders: () -> Unit = {},
+    onSyncNow: () -> Unit = {},
+    onOpenCloudSync: () -> Unit = {},
+    onOpenAdminDashboard: () -> Unit = {},
+    onOpenUserDashboard: () -> Unit = {},
+    onShowMessage: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Scaffold(
@@ -212,6 +226,135 @@ fun DashboardScreen(
                                 contentDescription = stringResource(R.string.cd_chevron_right),
                                 tint = AppColors.Danger
                             )
+                        }
+                    }
+                }
+            }
+
+            item {
+                val cloud = state.cloudSession
+                val syncIcon = when {
+                    cloud.syncStatus == CloudSyncStatus.SYNCING -> Icons.Outlined.CloudSync
+                    cloud.hasWorkspace -> Icons.Outlined.CloudDone
+                    else -> Icons.Outlined.CloudOff
+                }
+                val syncTint = when {
+                    cloud.syncStatus == CloudSyncStatus.ERROR -> AppColors.Danger
+                    cloud.hasWorkspace -> AppColors.Success
+                    cloud.isConfigured -> AppColors.PrimaryDark
+                    else -> AppColors.TextSecondary
+                }
+                FirozaCard(
+                    containerColor = AppColors.Surface,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("dashboard_cloud_role_card")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(syncTint.copy(alpha = 0.14f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = syncIcon,
+                                    contentDescription = null,
+                                    tint = syncTint,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "${state.appPrefs.activeStaffName} • ${state.appPrefs.activeRole.labelBn}",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp,
+                                    color = AppColors.TextPrimary
+                                )
+                                val statusLine = buildString {
+                                    if (cloud.hasWorkspace) {
+                                        append("মাল্টি-ডিভাইস: ${cloud.shopName} (${cloud.syncStatus.labelBn})")
+                                    } else if (cloud.isConfigured) {
+                                        append("ক্লাউড সিংক প্রস্তুত — সাইন-ইন / ওয়ার্কস্পেস যুক্ত করুন")
+                                    } else {
+                                        append("অফলাইন মোড — ${cloud.syncStatus.labelBn}")
+                                    }
+                                    if (state.pendingOutboxCount > 0) {
+                                        append(" • বাকি ${state.pendingOutboxCount} টি")
+                                    }
+                                }
+                                Text(
+                                    text = statusLine,
+                                    fontSize = 12.sp,
+                                    color = syncTint,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (cloud.hasWorkspace) {
+                                FilledTonalButton(
+                                    onClick = onSyncNow,
+                                    enabled = !state.isBusy,
+                                    shape = RoundedCornerShape(10.dp),
+                                    colors = ButtonDefaults.filledTonalButtonColors(
+                                        containerColor = AppColors.SuccessSoft,
+                                        contentColor = AppColors.Success
+                                    ),
+                                    modifier = Modifier.testTag("dashboard_cloud_sync_button")
+                                ) {
+                                    Icon(Icons.Outlined.CloudSync, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text("সিংক", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            if (state.isAdmin) {
+                                FilledTonalButton(
+                                    onClick = onOpenAdminDashboard,
+                                    shape = RoundedCornerShape(10.dp),
+                                    colors = ButtonDefaults.filledTonalButtonColors(
+                                        containerColor = AppColors.PrimarySoft,
+                                        contentColor = AppColors.PrimaryDark
+                                    ),
+                                    modifier = Modifier.testTag("dashboard_open_admin_button")
+                                ) {
+                                    Icon(Icons.Outlined.AdminPanelSettings, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text("অ্যাডমিন প্যানেল", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = onOpenUserDashboard,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.testTag("dashboard_open_user_button")
+                            ) {
+                                Icon(Icons.Outlined.PersonOutline, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text("ইউজার ভিউ", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                            OutlinedButton(
+                                onClick = onOpenCloudSync,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.testTag("dashboard_cloud_setup_button")
+                            ) {
+                                Text("ক্লাউড ও রোল", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
                         }
                     }
                 }
@@ -436,100 +579,135 @@ fun DashboardScreen(
             }
 
             item {
-                val pnl = state.pnlSummary
-                val isNetPos = pnl.totalNetProfit >= 0.0
-                val tint = if (isNetPos) AppColors.Success else AppColors.Danger
-                val soft = if (isNetPos) AppColors.SuccessSoft else AppColors.DangerSoft
-                val activeActions = state.offerActionPnLs.count { it.action.status.name == "inProgress" }
-                val achievedActions = state.offerActionPnLs.count {
-                    it.action.status.name == "achieved" || it.action.status.name == "settled"
-                }
-                FirozaCard(
-                    containerColor = soft,
-                    onClick = onOpenProfitLoss,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("dashboard_pnl_summary_card")
-                ) {
-                    Column(
+                if (state.hasPermission(AppPermission.VIEW_PROFIT_LOSS)) {
+                    val pnl = state.pnlSummary
+                    val isNetPos = pnl.totalNetProfit >= 0.0
+                    val tint = if (isNetPos) AppColors.Success else AppColors.Danger
+                    val soft = if (isNetPos) AppColors.SuccessSoft else AppColors.DangerSoft
+                    val activeActions = state.offerActionPnLs.count { it.action.status.name == "inProgress" }
+                    val achievedActions = state.offerActionPnLs.count {
+                        it.action.status.name == "achieved" || it.action.status.name == "settled"
+                    }
+                    FirozaCard(
+                        containerColor = soft,
+                        onClick = onOpenProfitLoss,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                            .testTag("dashboard_pnl_summary_card")
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(tint.copy(alpha = 0.16f)),
-                                contentAlignment = Alignment.Center
-                            ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(tint.copy(alpha = 0.16f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = if (isNetPos) Icons.Outlined.TrendingUp else Icons.Outlined.TrendingDown,
+                                        contentDescription = null,
+                                        tint = tint,
+                                        modifier = Modifier.size(26.dp)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "প্রফিট ও লস (P&L) সারসংক্ষেপ",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.5.sp,
+                                        color = AppColors.TextSecondary
+                                    )
+                                    Text(
+                                        text = signedTakaStr(pnl.totalNetProfit),
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 20.sp,
+                                        color = tint
+                                    )
+                                }
                                 Icon(
-                                    imageVector = if (isNetPos) Icons.Outlined.TrendingUp else Icons.Outlined.TrendingDown,
-                                    contentDescription = null,
-                                    tint = tint,
-                                    modifier = Modifier.size(26.dp)
+                                    imageVector = Icons.Outlined.ChevronRight,
+                                    contentDescription = stringResource(R.string.cd_chevron_right),
+                                    tint = tint
                                 )
                             }
+                            HorizontalDivider(color = tint.copy(alpha = 0.18f))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "প্রোডাক্ট: ${signedTakaStr(pnl.grossProductProfit)}",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = AppColors.TextPrimary
+                                )
+                                Text(
+                                    text = "লিফটিং: ${signedTakaStr(pnl.totalLiftingSoldProfit)}",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = AppColors.TextPrimary
+                                )
+                                Text(
+                                    text = "অ্যাকশন: $achievedActions/${state.offerActions.size}",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = AppColors.PrimaryDark
+                                )
+                            }
+                            if (pnl.missingCostEntriesCount > 0 || activeActions > 0) {
+                                val noteParts = mutableListOf<String>()
+                                if (pnl.missingCostEntriesCount > 0) {
+                                    noteParts.add("${pnl.missingCostEntriesCount} টি বিক্রিতে কেনা দাম বাকি")
+                                }
+                                if (activeActions > 0) {
+                                    noteParts.add("$activeActions টি চলমান অফার/অ্যাকশন")
+                                }
+                                Text(
+                                    text = noteParts.joinToString(" • "),
+                                    fontSize = 11.5.sp,
+                                    color = AppColors.TextSecondary
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    FirozaCard(
+                        containerColor = AppColors.WarningSoft,
+                        onClick = {
+                            onShowMessage("লাভ-ক্ষতি দেখার অনুমতি নেই (${state.appPrefs.activeRole.labelBn})")
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("dashboard_pnl_restricted_card")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Outlined.Lock, contentDescription = null, tint = AppColors.Warning, modifier = Modifier.size(26.dp))
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "প্রফিট ও লস (P&L) সারসংক্ষেপ",
+                                    text = "প্রফিট ও লস (P&L) সংরক্ষিত",
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 13.5.sp,
-                                    color = AppColors.TextSecondary
+                                    fontSize = 14.sp,
+                                    color = AppColors.TextPrimary
                                 )
                                 Text(
-                                    text = signedTakaStr(pnl.totalNetProfit),
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 20.sp,
-                                    color = tint
+                                    text = "বর্তমান রোল (${state.appPrefs.activeRole.labelBn}) দিয়ে নিট লাভ-ক্ষতি ও ক্রয়মূল্য দেখার অনুমতি নেই।",
+                                    fontSize = 12.sp,
+                                    color = AppColors.TextSecondary
                                 )
                             }
-                            Icon(
-                                imageVector = Icons.Outlined.ChevronRight,
-                                contentDescription = stringResource(R.string.cd_chevron_right),
-                                tint = tint
-                            )
-                        }
-                        HorizontalDivider(color = tint.copy(alpha = 0.18f))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = "প্রোডাক্ট: ${signedTakaStr(pnl.grossProductProfit)}",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = AppColors.TextPrimary
-                            )
-                            Text(
-                                text = "লিফটিং: ${signedTakaStr(pnl.totalLiftingSoldProfit)}",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = AppColors.TextPrimary
-                            )
-                            Text(
-                                text = "অ্যাকশন: $achievedActions/${state.offerActions.size}",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = AppColors.PrimaryDark
-                            )
-                        }
-                        if (pnl.missingCostEntriesCount > 0 || activeActions > 0) {
-                            val noteParts = mutableListOf<String>()
-                            if (pnl.missingCostEntriesCount > 0) {
-                                noteParts.add("${pnl.missingCostEntriesCount} টি বিক্রিতে কেনা দাম বাকি")
-                            }
-                            if (activeActions > 0) {
-                                noteParts.add("$activeActions টি চলমান অফার/অ্যাকশন")
-                            }
-                            Text(
-                                text = noteParts.joinToString(" • "),
-                                fontSize = 11.5.sp,
-                                color = AppColors.TextSecondary
-                            )
                         }
                     }
                 }

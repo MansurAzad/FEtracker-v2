@@ -17,11 +17,21 @@ import com.example.data.model.InstallmentSale
 import com.example.data.model.RestoreMode
 import com.example.data.model.StockItem
 import com.example.data.model.StockStatus
+import com.example.data.model.UserRole
+import com.example.data.remote.SupabaseClient
+import com.example.data.remote.SupabaseTables
 import com.example.data.repository.TrackerRepository
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -299,7 +309,7 @@ class TrackerRepositoryRobolectricTest {
         helper.close()
 
         val migratedDb = Room.databaseBuilder(context, AppDatabase::class.java, dbName)
-            .addMigrations(AppDatabase.MIGRATION_5_6, AppDatabase.MIGRATION_6_7)
+            .addMigrations(AppDatabase.MIGRATION_5_6, AppDatabase.MIGRATION_6_7, AppDatabase.MIGRATION_7_8)
             .allowMainThreadQueries()
             .build()
         try {
@@ -476,6 +486,223 @@ class TrackerRepositoryRobolectricTest {
             assertTrue(png.length() > 100L)
         } finally {
             png.delete()
+        }
+    }
+
+    @Test
+    fun migration7To8_preservesStaffRowsAndCreatesSyncOutbox() = runTest {
+        val dbName = "migration_7_8_test_${System.currentTimeMillis()}.db"
+        val helperConfig = SupportSQLiteOpenHelper.Configuration.builder(context)
+            .name(dbName)
+            .callback(object : SupportSQLiteOpenHelper.Callback(7) {
+                override fun onCreate(db: SupportSQLiteDatabase) {
+                    db.execSQL("CREATE TABLE IF NOT EXISTS brand_targets (brand_id TEXT NOT NULL PRIMARY KEY, target_qty INTEGER NOT NULL, achieved_qty INTEGER NOT NULL, target_amount REAL NOT NULL, achieved_amount REAL NOT NULL, month TEXT NOT NULL)")
+                    db.execSQL("CREATE TABLE IF NOT EXISTS brand_policy_notes (brand_id TEXT NOT NULL PRIMARY KEY, note TEXT NOT NULL, updated_at INTEGER NOT NULL)")
+                    db.execSQL("CREATE TABLE IF NOT EXISTS incentive_rules (id TEXT NOT NULL PRIMARY KEY, brand_id TEXT NOT NULL, title TEXT NOT NULL, type TEXT NOT NULL, amount_per_unit REAL NOT NULL, period TEXT NOT NULL, policy_note TEXT NOT NULL)")
+                    db.execSQL("CREATE TABLE IF NOT EXISTS claims (id TEXT NOT NULL PRIMARY KEY, brand_id TEXT NOT NULL, title TEXT NOT NULL, amount REAL NOT NULL, status TEXT NOT NULL, date TEXT NOT NULL)")
+                    db.execSQL("CREATE TABLE IF NOT EXISTS daily_sales (id TEXT NOT NULL PRIMARY KEY, brand_id TEXT NOT NULL, model TEXT NOT NULL, imei TEXT NOT NULL, quantity INTEGER NOT NULL, unit_price REAL NOT NULL, total_amount REAL NOT NULL, payment_method TEXT NOT NULL, customer_name TEXT NOT NULL, customer_phone TEXT NOT NULL, sale_date TEXT NOT NULL, note TEXT NOT NULL, cost_price REAL NOT NULL DEFAULT 0.0, extra_cost REAL NOT NULL DEFAULT 0.0, lifting_id TEXT NOT NULL DEFAULT '')")
+                    db.execSQL("CREATE TABLE IF NOT EXISTS installment_sales (id TEXT NOT NULL PRIMARY KEY, brand_id TEXT NOT NULL, partner_id TEXT NOT NULL, custom_partner_name TEXT NOT NULL, customer_name TEXT NOT NULL, customer_phone TEXT NOT NULL, model TEXT NOT NULL, imei TEXT NOT NULL, sale_date TEXT NOT NULL, cash_price REAL NOT NULL, emi_price REAL NOT NULL, down_payment REAL NOT NULL, down_payment_method TEXT NOT NULL, tenure_months INTEGER NOT NULL, partner_application_id TEXT NOT NULL, expected_settlement_date TEXT, note TEXT NOT NULL, cost_price REAL NOT NULL DEFAULT 0.0, extra_cost REAL NOT NULL DEFAULT 0.0, lifting_id TEXT NOT NULL DEFAULT '')")
+                    db.execSQL("CREATE TABLE IF NOT EXISTS settlement_receipts (id TEXT NOT NULL PRIMARY KEY, sale_id TEXT NOT NULL, amount REAL NOT NULL, date TEXT NOT NULL, bank_reference TEXT NOT NULL, note TEXT NOT NULL, FOREIGN KEY(sale_id) REFERENCES installment_sales(id) ON DELETE CASCADE)")
+                    db.execSQL("CREATE INDEX IF NOT EXISTS index_settlement_receipts_sale_id ON settlement_receipts(sale_id)")
+                    db.execSQL("CREATE TABLE IF NOT EXISTS scan_history (id TEXT NOT NULL PRIMARY KEY, raw_value TEXT NOT NULL, format_name TEXT NOT NULL, semantic_type TEXT NOT NULL, signal_name TEXT NOT NULL, headline_bn TEXT NOT NULL, detail_bn TEXT NOT NULL, scanned_at INTEGER NOT NULL)")
+                    db.execSQL("CREATE TABLE IF NOT EXISTS lifting_batches (id TEXT NOT NULL PRIMARY KEY, brand_id TEXT NOT NULL, title TEXT NOT NULL, model_name TEXT NOT NULL, supplier_name TEXT NOT NULL, lifting_date TEXT NOT NULL, lifted_qty INTEGER NOT NULL, unit_buy_price REAL NOT NULL, total_buy_cost REAL NOT NULL, extra_expense REAL NOT NULL, instant_rebate REAL NOT NULL, price_drop_loss REAL NOT NULL, sold_qty_override INTEGER NOT NULL, direct_sales_revenue REAL NOT NULL, claimed_bonus REAL NOT NULL, action_id TEXT NOT NULL, status TEXT NOT NULL, note TEXT NOT NULL)")
+                    db.execSQL("CREATE TABLE IF NOT EXISTS offer_actions (id TEXT NOT NULL PRIMARY KEY, brand_id TEXT NOT NULL, title TEXT NOT NULL, category TEXT NOT NULL, period_label TEXT NOT NULL, start_date TEXT NOT NULL, end_date TEXT, target_qty INTEGER NOT NULL, achieved_qty_override INTEGER NOT NULL, target_amount REAL NOT NULL, achieved_amount_override REAL NOT NULL, expected_reward_amount REAL NOT NULL, received_reward_amount REAL NOT NULL, action_cost REAL NOT NULL, status TEXT NOT NULL, what_happened_note TEXT NOT NULL)")
+                    AppDatabase.MIGRATION_5_6.migrate(db)
+                    AppDatabase.MIGRATION_6_7.migrate(db)
+                    db.execSQL("INSERT INTO staff_members VALUES ('st_v7', 'Hasan', '01711111111', 'MANAGER', 'Main', 'vivo', 1, 'Senior', 1700000000000)")
+                }
+
+                override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+            })
+            .build()
+        val helper = FrameworkSQLiteOpenHelperFactory().create(helperConfig)
+        helper.writableDatabase.close()
+        helper.close()
+
+        val migratedDb = Room.databaseBuilder(context, AppDatabase::class.java, dbName)
+            .addMigrations(AppDatabase.MIGRATION_7_8)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val staff = migratedDb.extendedDao().observeStaffMembers().first()
+            assertEquals(1, staff.size)
+            assertEquals("Hasan", staff.first().name)
+            assertEquals("", staff.first().email)
+            assertEquals("", staff.first().permissionsJson)
+
+            assertEquals(0, migratedDb.extendedDao().observeOutboxCount().first())
+            migratedDb.extendedDao().upsertOutboxItem(
+                com.example.data.local.SyncOutboxEntity(
+                    id = "out_1",
+                    tableName = SupabaseTables.DAILY_SALES,
+                    recordId = "ds_1",
+                    operation = "UPSERT",
+                    payloadJson = "{}",
+                    createdAtMillis = 1_700_000_000_000L
+                )
+            )
+            assertEquals(1, migratedDb.extendedDao().observeOutboxCount().first())
+        } finally {
+            migratedDb.close()
+            context.deleteDatabase(dbName)
+        }
+    }
+
+    @Test
+    fun supabaseClient_handlesAuthWorkspaceRbacAndSyncEndpoints() = runTest {
+        val server = MockWebServer()
+        server.start()
+        try {
+            server.enqueue(
+                MockResponse().setResponseCode(200).setBody(
+                    """{"access_token":"tok_1","refresh_token":"ref_1","user":{"id":"u_1","email":"owner@firoza.com","user_metadata":{"full_name":"Azad"}}}"""
+                )
+            )
+            server.enqueue(
+                MockResponse().setResponseCode(200).setBody(
+                    """{"shop_id":"shop_99","join_code":"FIROZ1","role":"OWNER"}"""
+                )
+            )
+            server.enqueue(
+                MockResponse().setResponseCode(200).setBody("""{}""")
+            )
+            server.enqueue(
+                MockResponse().setResponseCode(201).setBody("")
+            )
+            server.enqueue(
+                MockResponse().setResponseCode(200).setBody(
+                    """[{"id":"ds_1","shop_id":"shop_99","brand_id":"vivo","model":"V40","imei":"356938035643809","quantity":1,"unit_price":38000.0,"total_amount":38000.0,"payment_method":"নগদ","customer_name":"Rahim","customer_phone":"01700000000","sale_date":"2026-03-01T10:00:00","note":"","cost_price":32000.0,"extra_cost":0.0,"lifting_id":"","synced_to_target":true,"updated_at_millis":1700000000000}]"""
+                )
+            )
+            server.enqueue(MockResponse().setResponseCode(204).setBody(""))
+            server.enqueue(MockResponse().setResponseCode(201).setBody(""))
+
+            val client = SupabaseClient(
+                baseUrl = server.url("/").toString().trimEnd('/'),
+                anonKey = "test-anon-key"
+            )
+
+            val session = client.signIn("owner@firoza.com", "secret123").getOrThrow()
+            assertEquals("u_1", session.userId)
+            assertEquals("tok_1", session.accessToken)
+            val req1 = server.takeRequest()
+            assertEquals("/auth/v1/token?grant_type=password", req1.path)
+
+            val shop = client.createShopAndClaimOwner(
+                accessToken = session.accessToken,
+                shopName = "Firoza Mobile",
+                ownerName = "Azad",
+                phone = "01711000000",
+                activeMonth = "মার্চ ২০২৬",
+                deviceTag = "Pixel"
+            ).getOrThrow()
+            assertEquals("shop_99", shop.shopId)
+            assertEquals("FIROZ1", shop.joinCode)
+            assertEquals(UserRole.OWNER, shop.role)
+            assertEquals("/rest/v1/rpc/create_shop_and_claim_owner", server.takeRequest().path)
+
+            client.adminUpdateMemberAccess(
+                accessToken = session.accessToken,
+                targetUserId = "u_2",
+                role = UserRole.STAFF,
+                permissions = mapOf("VIEW_PROFIT_LOSS" to true),
+                assignedBrandId = "vivo",
+                branchOrShop = "Main",
+                isActive = true
+            ).getOrThrow()
+            assertEquals("/rest/v1/rpc/admin_update_member_access", server.takeRequest().path)
+
+            val row = buildJsonObject {
+                put("id", "ds_1")
+                put("shop_id", "shop_99")
+            }
+            client.upsertRows(session.accessToken, SupabaseTables.DAILY_SALES, listOf(row)).getOrThrow()
+            assertEquals("/rest/v1/daily_sales?on_conflict=id", server.takeRequest().path)
+
+            val fetched = client.fetchTableRows(session.accessToken, SupabaseTables.DAILY_SALES, "shop_99").getOrThrow()
+            assertEquals(1, fetched.size)
+            assertEquals("/rest/v1/daily_sales?shop_id=eq.shop_99&select=*&limit=2500", server.takeRequest().path)
+
+            client.deleteRowAndTombstone(session.accessToken, SupabaseTables.DAILY_SALES, "shop_99", "ds_1", "u_1").getOrThrow()
+            assertEquals("/rest/v1/daily_sales?shop_id=eq.shop_99&id=eq.ds_1", server.takeRequest().path)
+            assertEquals("/rest/v1/sync_tombstones?on_conflict=id", server.takeRequest().path)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun offlineMutationsEnqueueOutbox_andSyncNowFlushesAndPullsFromSupabase() = runTest {
+        val server = MockWebServer()
+        val upsertedPaths = mutableListOf<String>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path.startsWith("/auth/v1/token") -> MockResponse().setResponseCode(200).setBody(
+                        """{"access_token":"tok_sync","refresh_token":"ref_sync","user":{"id":"u_owner","email":"owner@shop.com","user_metadata":{"full_name":"Azad"}}}"""
+                    )
+                    path == "/rest/v1/rpc/create_shop_and_claim_owner" -> MockResponse().setResponseCode(200).setBody(
+                        """{"shop_id":"shop_sync_1","join_code":"ABCD12","role":"OWNER"}"""
+                    )
+                    path.startsWith("/rest/v1/user_profiles") -> MockResponse().setResponseCode(200).setBody(
+                        """[{"id":"u_owner","shop_id":"shop_sync_1","full_name":"Azad","email":"owner@shop.com","phone":"01711","role":"OWNER","permissions":{},"assigned_brand_id":"","branch_or_shop":"Main","is_active":true,"device_tag":"Test"}]"""
+                    )
+                    path.startsWith("/rest/v1/shops") -> MockResponse().setResponseCode(200).setBody(
+                        """[{"id":"shop_sync_1","name":"Firoza Telecom","owner_name":"Azad","shop_phone":"01711","active_month":"মার্চ ২০২৬","join_code":"ABCD12"}]"""
+                    )
+                    path.startsWith("/rest/v1/sync_tombstones") -> MockResponse().setResponseCode(200).setBody("[]")
+                    request.method == "POST" -> {
+                        upsertedPaths.add(path)
+                        MockResponse().setResponseCode(201).setBody("")
+                    }
+                    path.startsWith("/rest/v1/claims") -> MockResponse().setResponseCode(200).setBody(
+                        """[{"id":"cl_remote_1","shop_id":"shop_sync_1","brand_id":"vivo","title":"Remote Cloud Claim","amount":4500.0,"status":"approved","date":"2026-03-02T10:00:00"}]"""
+                    )
+                    else -> MockResponse().setResponseCode(200).setBody("[]")
+                }
+            }
+        }
+        server.start()
+        try {
+            val client = SupabaseClient(
+                baseUrl = server.url("/").toString().trimEnd('/'),
+                anonKey = "test-anon"
+            )
+            val cloudRepo = TrackerRepository(
+                context = context,
+                db = db,
+                supabaseClient = client,
+                cloudConfiguredOverride = true
+            )
+            cloudRepo.ensureInitialTargets()
+            cloudRepo.signInWithSupabase("owner@shop.com", "pass1234").getOrThrow()
+            cloudRepo.createCloudShopWorkspace("Firoza Telecom", "Azad", "01711").getOrThrow()
+
+            // Offline/local mutation immediately enqueues outbox rows
+            cloudRepo.saveDailySale(
+                DailySale(
+                    id = "ds_sync_1",
+                    brandId = "vivo",
+                    model = "V40 Lite",
+                    imei = "356938035643809",
+                    quantity = 1,
+                    unitPrice = 32000.0,
+                    totalAmount = 32000.0,
+                    costPrice = 27000.0,
+                    syncedToTarget = true
+                ),
+                syncTarget = true
+            )
+            assertTrue(cloudRepo.pendingOutboxCount.first() > 0)
+
+            // Sync flushes outbox to Supabase AND pulls remote claim into local Room DB
+            cloudRepo.syncNowWithSupabase().getOrThrow()
+            assertEquals(0, cloudRepo.pendingOutboxCount.first())
+            assertTrue(upsertedPaths.any { it.contains("daily_sales") })
+            assertTrue(cloudRepo.claims.first().any { it.id == "cl_remote_1" && it.title == "Remote Cloud Claim" })
+        } finally {
+            server.shutdown()
         }
     }
 }

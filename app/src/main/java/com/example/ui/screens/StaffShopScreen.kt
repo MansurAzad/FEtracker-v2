@@ -65,6 +65,8 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.core.constants.brandById
 import com.example.core.constants.kBrands
+import com.example.core.security.AppPermission
+import com.example.core.security.RoleAccessControl
 import com.example.core.utils.Fmt
 import com.example.core.utils.IdGenerator
 import com.example.core.utils.ValidationUtils
@@ -82,8 +84,9 @@ fun StaffShopScreen(
     onBack: () -> Unit,
     onSaveStaff: (StaffMember) -> Unit,
     onDeleteStaff: (String) -> Unit,
-    onSwitchActiveRole: (String, UserRole) -> Unit,
+    onSwitchActiveRole: (String, UserRole, Map<String, Boolean>, Boolean, String) -> Unit,
     onOpenShopProfile: () -> Unit,
+    onOpenAdminDashboard: () -> Unit = {},
     onShowMessage: (String) -> Unit
 ) {
     var roleFilter by remember { mutableStateOf<UserRole?>(null) }
@@ -200,6 +203,15 @@ fun StaffShopScreen(
                             fontSize = 12.sp,
                             color = AppColors.TextSecondary
                         )
+                        if (state.isAdmin) {
+                            OutlinedButton(
+                                onClick = onOpenAdminDashboard,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.testTag("staff_open_admin_dashboard")
+                            ) {
+                                Text("অ্যাডমিন কন্ট্রোল ও ক্লাউড টিম দেখুন", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
                     }
                 }
             }
@@ -291,8 +303,20 @@ fun StaffShopScreen(
                                     Icon(Icons.Outlined.DeleteOutline, contentDescription = "মুছুন", tint = AppColors.Danger)
                                 }
                             }
-                            if (m.phone.isNotBlank()) {
-                                Text("ফোন: ${m.phone}", fontSize = 12.5.sp, color = AppColors.TextSecondary)
+                            if (m.phone.isNotBlank() || m.email.isNotBlank()) {
+                                val contact = listOfNotNull(
+                                    m.phone.takeIf { it.isNotBlank() }?.let { "ফোন: $it" },
+                                    m.email.takeIf { it.isNotBlank() }?.let { "ইমেইল: $it" }
+                                ).joinToString(" • ")
+                                Text(contact, fontSize = 12.5.sp, color = AppColors.TextSecondary)
+                            }
+                            if (m.permissionsOverride.isNotEmpty()) {
+                                Text(
+                                    text = "বিশেষ পারমিশন রুল: ${m.permissionsOverride.size} টি কাস্টম সেটিংস",
+                                    fontSize = 12.sp,
+                                    color = AppColors.PrimaryDark,
+                                    fontWeight = FontWeight.SemiBold
+                                )
                             }
                             if (m.assignedBrandId.isNotBlank()) {
                                 val brand = brandById(m.assignedBrandId)
@@ -308,7 +332,13 @@ fun StaffShopScreen(
                             }
                             OutlinedButton(
                                 onClick = {
-                                    onSwitchActiveRole(m.name, m.role)
+                                    onSwitchActiveRole(
+                                        m.name,
+                                        m.role,
+                                        m.permissionsOverride,
+                                        m.active,
+                                        m.assignedBrandId
+                                    )
                                     onShowMessage("সক্রিয় ইউজার এখন: ${m.name} (${m.role.labelBn})")
                                 },
                                 enabled = !isCurrent && m.active,
@@ -341,11 +371,13 @@ private fun StaffEditorForm(
 ) {
     var name by remember { mutableStateOf(initial?.name.orEmpty()) }
     var phone by remember { mutableStateOf(initial?.phone.orEmpty()) }
+    var email by remember { mutableStateOf(initial?.email.orEmpty()) }
     var role by remember { mutableStateOf(initial?.role ?: UserRole.STAFF) }
     var branch by remember { mutableStateOf(initial?.branchOrShop ?: defaultBranch) }
     var brandId by remember { mutableStateOf(initial?.assignedBrandId.orEmpty()) }
     var active by remember { mutableStateOf(initial?.active ?: true) }
     var note by remember { mutableStateOf(initial?.note.orEmpty()) }
+    var overrides by remember { mutableStateOf(initial?.permissionsOverride ?: emptyMap()) }
     var error by remember { mutableStateOf<String?>(null) }
 
     Scaffold(
@@ -388,6 +420,17 @@ private fun StaffEditorForm(
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = email,
+                onValueChange = { email = it; error = null },
+                label = { Text("ইমেইল (মাল্টি-ডিভাইস লগইনের জন্য)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("staff_email_input")
             )
             Text("রোল / পদবি", fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, color = AppColors.TextSecondary)
             Row(
@@ -444,6 +487,52 @@ private fun StaffEditorForm(
                 Text("সক্রিয় সদস্য (Active)", fontWeight = FontWeight.SemiBold, color = AppColors.TextPrimary)
                 Switch(checked = active, onCheckedChange = { active = it })
             }
+
+            if (role != UserRole.OWNER) {
+                val defaults = remember(role) { RoleAccessControl.defaultPermissionsFor(role) }
+                FirozaCard(containerColor = AppColors.Background) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("ফিচার অ্যাক্সেস রুল (RBAC)", fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = AppColors.TextPrimary)
+                            TextButton(onClick = { overrides = emptyMap() }) {
+                                Text("রোল ডিফল্ট", fontSize = 12.sp)
+                            }
+                        }
+                        AppPermission.entries.forEach { perm ->
+                            val enabled = overrides[perm.key] ?: (perm in defaults)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(perm.labelBn, fontSize = 12.5.sp, color = AppColors.TextPrimary, modifier = Modifier.weight(1f))
+                                Switch(
+                                    checked = enabled,
+                                    onCheckedChange = { checked ->
+                                        val next = overrides.toMutableMap()
+                                        if (checked == (perm in defaults)) {
+                                            next.remove(perm.key)
+                                        } else {
+                                            next[perm.key] = checked
+                                        }
+                                        overrides = next
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             OutlinedTextField(
                 value = note,
                 onValueChange = { note = it },
@@ -463,10 +552,13 @@ private fun StaffEditorForm(
                                 id = initial?.id ?: IdGenerator.newId("staff"),
                                 name = cleanName,
                                 phone = phone.trim(),
+                                email = email.trim(),
                                 role = role,
                                 branchOrShop = branch.trim(),
                                 assignedBrandId = brandId,
                                 active = active,
+                                permissionsOverride = overrides,
+                                deviceTag = initial?.deviceTag.orEmpty(),
                                 note = note.trim(),
                                 createdAtMillis = initial?.createdAtMillis ?: System.currentTimeMillis()
                             )

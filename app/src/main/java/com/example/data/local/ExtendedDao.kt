@@ -163,4 +163,26 @@ interface ExtendedDao {
         if (auditLogs.isNotEmpty()) insertAuditLogs(auditLogs)
         if (cashBook.isNotEmpty()) upsertCashBookEntries(cashBook)
     }
+
+    // ---- Sync Outbox Queue ----
+    @Query("SELECT COUNT(*) FROM sync_outbox")
+    fun observeOutboxCount(): Flow<Int>
+
+    @Query("SELECT * FROM sync_outbox ORDER BY created_at ASC")
+    suspend fun getPendingOutbox(): List<SyncOutboxEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertOutboxItem(item: SyncOutboxEntity)
+
+    @Query("DELETE FROM sync_outbox WHERE id = :id")
+    suspend fun deleteOutboxById(id: String)
+
+    @Query("DELETE FROM sync_outbox WHERE table_name = :tableName AND record_id = :recordId")
+    suspend fun deleteOutboxForRecord(tableName: String, recordId: String)
+
+    @Query("UPDATE sync_outbox SET retry_count = retry_count + 1, last_error = :error WHERE id = :id")
+    suspend fun markOutboxRetryError(id: String, error: String)
+
+    @Query("DELETE FROM sync_outbox")
+    suspend fun clearSyncOutbox()
 }

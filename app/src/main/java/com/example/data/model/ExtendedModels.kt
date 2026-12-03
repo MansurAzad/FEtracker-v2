@@ -18,13 +18,72 @@ enum class UserRole(val labelBn: String, val labelEn: String) {
     RETAILER("রিটেইলার (Retailer)", "Retailer")
 }
 
+enum class DashboardMode(val labelBn: String, val labelEn: String) {
+    AUTO("অটো (রোল অনুযায়ী)", "Auto (By Role)"),
+    ADMIN("অ্যাডমিন ড্যাশবোর্ড", "Admin Dashboard"),
+    USER("ইউজার ড্যাশবোর্ড", "User Dashboard")
+}
+
+enum class CloudSyncStatus(val labelBn: String, val labelEn: String) {
+    NOT_CONFIGURED("ক্লাউড কনফিগার বাকি", "Cloud Not Configured"),
+    SIGNED_OUT("সাইন-ইন করা নেই", "Signed Out"),
+    IDLE("প্রস্তুত (অনলাইন)", "Online Ready"),
+    SYNCING("সিংক হচ্ছে...", "Syncing..."),
+    SYNCED("সব ডিভাইসে সিংকড", "Synced Across Devices"),
+    OFFLINE_QUEUED("অফলাইন কিউতে অপেক্ষমাণ", "Queued Offline"),
+    ERROR("সিংক ত্রুটি", "Sync Error")
+}
+
+data class CloudMemberProfile(
+    val id: String,
+    val email: String,
+    val fullName: String,
+    val phone: String = "",
+    val shopId: String = "",
+    val role: UserRole = UserRole.STAFF,
+    val permissions: Map<String, Boolean> = emptyMap(),
+    val assignedBrandId: String = "",
+    val branchOrShop: String = "",
+    val deviceTag: String = "",
+    val isActive: Boolean = true,
+    val updatedAtIso: String = ""
+)
+
+data class CloudSessionState(
+    val isConfigured: Boolean = false,
+    val isSignedIn: Boolean = false,
+    val userId: String = "",
+    val email: String = "",
+    val fullName: String = "",
+    val shopId: String = "",
+    val shopName: String = "",
+    val shopJoinCode: String = "",
+    val role: UserRole = UserRole.OWNER,
+    val permissions: Map<String, Boolean> = emptyMap(),
+    val assignedBrandId: String = "",
+    val branchOrShop: String = "",
+    val isActive: Boolean = true,
+    val deviceTag: String = "",
+    val lastCloudSyncMillis: Long? = null,
+    val syncStatus: CloudSyncStatus = CloudSyncStatus.NOT_CONFIGURED,
+    val realtimeConnected: Boolean = false,
+    val lastSyncError: String? = null
+) {
+    val hasWorkspace: Boolean
+        get() = isSignedIn && shopId.isNotBlank()
+}
+
 data class AppPreferences(
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     val language: AppLanguage = AppLanguage.BN,
     val autoLockOnBackground: Boolean = true,
     val activeStaffName: String = "মালিক",
     val activeRole: UserRole = UserRole.OWNER,
-    val lastSyncTransferAtMillis: Long? = null
+    val lastSyncTransferAtMillis: Long? = null,
+    val preferredDashboardMode: DashboardMode = DashboardMode.AUTO,
+    val activeStaffPermissionsJson: String = "",
+    val activeUserIsActive: Boolean = true,
+    val activeAssignedBrandId: String = ""
 )
 
 data class CustomerProfile(
@@ -41,11 +100,14 @@ data class StaffMember(
     val id: String,
     val name: String,
     val phone: String = "",
+    val email: String = "",
     val role: UserRole = UserRole.STAFF,
     val branchOrShop: String = "",
     val assignedBrandId: String = "",
     val active: Boolean = true,
     val note: String = "",
+    val permissionsOverride: Map<String, Boolean> = emptyMap(),
+    val deviceTag: String = "",
     val createdAtMillis: Long = System.currentTimeMillis()
 )
 
@@ -116,7 +178,7 @@ enum class AuditActionType(val labelBn: String, val labelEn: String) {
     ARCHIVE("আর্কাইভ", "Archive"),
     RESTORE("রিস্টোর", "Restore"),
     SECURITY("নিরাপত্তা", "Security"),
-    SYNC("লোকাল সিংক", "Local Sync")
+    SYNC("সিংক", "Sync")
 }
 
 data class AuditLogEntry(

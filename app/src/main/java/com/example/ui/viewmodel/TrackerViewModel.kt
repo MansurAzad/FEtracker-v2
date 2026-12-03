@@ -13,6 +13,8 @@ import com.example.core.analytics.ProductModelPnL
 import com.example.core.analytics.ProfitLossCalculator
 import com.example.core.analytics.SaleItemPnL
 import com.example.core.constants.brandById
+import com.example.core.security.AppPermission
+import com.example.core.security.RoleAccessControl
 import com.example.core.utils.CsvExporters
 import com.example.core.utils.Fmt
 import com.example.core.utils.SecurityUtils
@@ -30,8 +32,11 @@ import com.example.data.model.CashBookEntry
 import com.example.data.model.CashEntryType
 import com.example.data.model.Claim
 import com.example.data.model.ClaimStatus
+import com.example.data.model.CloudMemberProfile
+import com.example.data.model.CloudSessionState
 import com.example.data.model.CustomerProfile
 import com.example.data.model.DailySale
+import com.example.data.model.DashboardMode
 import com.example.data.model.ImeiConflict
 import com.example.data.model.ImeiConflictFinder
 import com.example.data.model.IncentiveRule
@@ -52,7 +57,9 @@ import com.example.data.model.StaffMember
 import com.example.data.model.StockItem
 import com.example.data.model.StockStatus
 import com.example.data.model.UserRole
+import com.example.data.remote.ShopJoinOutcome
 import com.example.data.repository.TrackerRepository
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -60,6 +67,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -83,6 +91,9 @@ data class TrackerUiState(
     val auditLogs: List<AuditLogEntry> = emptyList(),
     val cashBookEntries: List<CashBookEntry> = emptyList(),
     val appPrefs: AppPreferences = AppPreferences(),
+    val cloudSession: CloudSessionState = CloudSessionState(),
+    val pendingOutboxCount: Int = 0,
+    val cloudTeamMembers: List<CloudMemberProfile> = emptyList(),
     val backupFiles: List<LocalBackupFileInfo> = emptyList(),
     val shopProfile: ShopProfile = ShopProfile(),
     val pinLockState: PinLockState = PinLockState(),
@@ -93,6 +104,28 @@ data class TrackerUiState(
     val databaseAvailable: Boolean = true,
     val isBusy: Boolean = false
 ) {
+    val resolvedPermissions: Set<AppPermission> by lazy {
+        val overrides = RoleAccessControl.decodeOverridesJson(appPrefs.activeStaffPermissionsJson)
+        RoleAccessControl.resolvePermissions(
+            role = appPrefs.activeRole,
+            overrides = overrides,
+            isActive = appPrefs.activeUserIsActive
+        )
+    }
+
+    fun hasPermission(permission: AppPermission): Boolean = permission in resolvedPermissions
+
+    val isAdmin: Boolean
+        get() = appPrefs.activeUserIsActive &&
+            (appPrefs.activeRole == UserRole.OWNER || hasPermission(AppPermission.ADMIN_DASHBOARD))
+
+    val effectiveDashboardMode: DashboardMode
+        get() = when (appPrefs.preferredDashboardMode) {
+            DashboardMode.ADMIN -> if (isAdmin) DashboardMode.ADMIN else DashboardMode.USER
+            DashboardMode.USER -> DashboardMode.USER
+            DashboardMode.AUTO -> if (isAdmin) DashboardMode.ADMIN else DashboardMode.USER
+        }
+
     val receiptCount: Int
         get() = installmentSales.sumOf { it.receipts.size }
 
@@ -399,6 +432,17 @@ class TrackerViewModel(application: Application) : AndroidViewModel(application)
                 _errorEvents.tryEmit("ডেটা লোড করতে সমস্যা হয়েছে: ${err.message ?: "অজানা ত্রুটি"}")
             }
             initialized.value = true
+            // Attempt automatic cloud sync if previously signed into a Supabase shop workspace
+            val cloud = runCatching { repository.cloudSessionState.first() }.getOrNull()
+            if (cloud != null && cloud.isConfigured && cloud.hasWorkspace) {
+                repository.syncNowWithSupabase(forceReplaceFromCloud = false)
+            }
+        }
+        viewModelScope.launch {
+            repository.realtimeClient.changes.collect {
+                delay(450L)
+                repository.syncNowWithSupabase(forceReplaceFromCloud = false)
+            }
         }
     }
 
@@ -441,6 +485,14 @@ class TrackerViewModel(application: Application) : AndroidViewModel(application)
         WaveBPart2Bundle(logs, cash, appPrefs, files)
     }
 
+    private val cloudDataFlow = combine(
+        repository.cloudSessionState,
+        repository.pendingOutboxCount,
+        repository.cloudTeamMembers
+    ) { cloud, outboxCnt, team ->
+        CloudBundle(cloud, outboxCnt, team)
+    }
+
     private val securityAndPrefsFlow = combine(
         repository.shopProfile,
         repository.pinLockState,
@@ -458,6 +510,7 @@ class TrackerViewModel(application: Application) : AndroidViewModel(application)
         waveBPart1Flow,
         waveBPart2Flow,
         securityAndPrefsFlow,
+        cloudDataFlow,
         initialized,
         busy
     ) { values ->
@@ -468,8 +521,9 @@ class TrackerViewModel(application: Application) : AndroidViewModel(application)
         val wb1 = values[3] as WaveBPart1Bundle
         val wb2 = values[4] as WaveBPart2Bundle
         val sec = values[5] as SecurityAndPrefsBundle
-        val isInit = values[6] as Boolean
-        val isBusy = values[7] as Boolean
+        val cloud = values[6] as CloudBundle
+        val isInit = values[7] as Boolean
+        val isBusy = values[8] as Boolean
         val isUnlocked = !sec.pinLockState.enabled || sec.unlockedSession
         TrackerUiState(
             targets = data.targets,
@@ -491,6 +545,9 @@ class TrackerViewModel(application: Application) : AndroidViewModel(application)
             auditLogs = wb2.auditLogs,
             cashBookEntries = wb2.cashBookEntries,
             appPrefs = wb2.appPrefs,
+            cloudSession = cloud.cloudSession,
+            pendingOutboxCount = cloud.outboxCount,
+            cloudTeamMembers = cloud.teamMembers,
             backupFiles = wb2.backupFiles,
             shopProfile = sec.shopProfile,
             pinLockState = sec.pinLockState,
@@ -546,6 +603,12 @@ class TrackerViewModel(application: Application) : AndroidViewModel(application)
         val hasSafetySnapshot: Boolean
     )
 
+    private data class CloudBundle(
+        val cloudSession: CloudSessionState,
+        val outboxCount: Int,
+        val teamMembers: List<CloudMemberProfile>
+    )
+
     private fun launchMutation(
         errorLabel: String = "কাজটি সম্পন্ন করা যায়নি",
         refreshSafetySnapshot: Boolean = false,
@@ -556,6 +619,9 @@ class TrackerViewModel(application: Application) : AndroidViewModel(application)
                 block()
                 if (refreshSafetySnapshot) {
                     writeRollingSnapshot()
+                }
+                if (uiState.value.cloudSession.hasWorkspace) {
+                    repository.flushOutboxToSupabase()
                 }
             }.onFailure { err ->
                 _errorEvents.tryEmit("$errorLabel: ${err.message ?: "ডাটাবেজ ত্রুটি"}")
@@ -980,14 +1046,136 @@ class TrackerViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun switchActiveStaffRole(staffName: String, role: UserRole) {
+    fun switchActiveStaffRole(
+        staffName: String,
+        role: UserRole,
+        permissionsOverride: Map<String, Boolean> = emptyMap(),
+        isActive: Boolean = true,
+        assignedBrandId: String = ""
+    ) {
         launchMutation("রোল পরিবর্তন করা যায়নি") {
             repository.updateAppPreferences {
                 it.copy(
                     activeStaffName = staffName.trim().ifBlank { "মালিক" },
-                    activeRole = role
+                    activeRole = role,
+                    activeStaffPermissionsJson = RoleAccessControl.encodeOverridesJson(permissionsOverride),
+                    activeUserIsActive = isActive,
+                    activeAssignedBrandId = assignedBrandId
                 )
             }
+        }
+    }
+
+    fun setDashboardMode(mode: DashboardMode) {
+        launchMutation("ড্যাশবোর্ড মোড পরিবর্তন হয়নি") {
+            repository.updateAppPreferences { it.copy(preferredDashboardMode = mode) }
+        }
+    }
+
+    fun signUpSupabase(
+        email: String,
+        password: String,
+        fullName: String,
+        onDone: (Result<CloudSessionState>) -> Unit
+    ) {
+        viewModelScope.launch {
+            busy.value = true
+            val res = repository.signUpWithSupabase(email, password, fullName)
+            busy.value = false
+            onDone(res)
+        }
+    }
+
+    fun signInSupabase(
+        email: String,
+        password: String,
+        onDone: (Result<CloudSessionState>) -> Unit
+    ) {
+        viewModelScope.launch {
+            busy.value = true
+            val res = repository.signInWithSupabase(email, password)
+            busy.value = false
+            onDone(res)
+        }
+    }
+
+    fun createCloudShopWorkspace(
+        shopName: String,
+        ownerName: String,
+        phone: String,
+        onDone: (Result<ShopJoinOutcome>) -> Unit
+    ) {
+        viewModelScope.launch {
+            busy.value = true
+            val res = repository.createCloudShopWorkspace(shopName, ownerName, phone)
+            busy.value = false
+            onDone(res)
+        }
+    }
+
+    fun joinCloudShopWorkspace(
+        joinCode: String,
+        fullName: String,
+        phone: String,
+        onDone: (Result<ShopJoinOutcome>) -> Unit
+    ) {
+        viewModelScope.launch {
+            busy.value = true
+            val res = repository.joinCloudShopWorkspace(joinCode, fullName, phone)
+            busy.value = false
+            onDone(res)
+        }
+    }
+
+    fun syncNowWithSupabase(onDone: (Result<Unit>) -> Unit = {}) {
+        viewModelScope.launch {
+            busy.value = true
+            val res = repository.syncNowWithSupabase(forceReplaceFromCloud = false)
+            busy.value = false
+            onDone(res)
+        }
+    }
+
+    fun pushAllLocalToCloudAndSync(onDone: (Result<Unit>) -> Unit = {}) {
+        viewModelScope.launch {
+            busy.value = true
+            val res = runCatching {
+                repository.pushAllLocalDataToOutbox()
+                repository.syncNowWithSupabase(forceReplaceFromCloud = false).getOrThrow()
+            }
+            busy.value = false
+            onDone(res)
+        }
+    }
+
+    fun signOutSupabase(onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            repository.signOutSupabase()
+            onDone()
+        }
+    }
+
+    fun adminUpdateCloudMemberAccess(
+        targetUserId: String,
+        role: UserRole,
+        permissions: Map<String, Boolean>,
+        assignedBrandId: String,
+        branchOrShop: String,
+        isActive: Boolean,
+        onDone: (Result<Unit>) -> Unit
+    ) {
+        viewModelScope.launch {
+            busy.value = true
+            val res = repository.adminUpdateCloudMemberAccess(
+                targetUserId = targetUserId,
+                role = role,
+                permissions = permissions,
+                assignedBrandId = assignedBrandId,
+                branchOrShop = branchOrShop,
+                isActive = isActive
+            )
+            busy.value = false
+            onDone(res)
         }
     }
 

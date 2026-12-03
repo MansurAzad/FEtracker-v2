@@ -11,6 +11,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import com.example.core.security.AppPermission
 import com.example.data.model.AppLanguage
 import com.example.data.model.AppPreferences
 import com.example.data.model.AppThemeMode
@@ -21,6 +22,8 @@ import com.example.data.model.CashBookEntry
 import com.example.data.model.CashEntryType
 import com.example.data.model.Claim
 import com.example.data.model.ClaimStatus
+import com.example.data.model.CloudSessionState
+import com.example.data.model.CloudSyncStatus
 import com.example.data.model.DailySale
 import com.example.data.model.IncentiveRule
 import com.example.data.model.IncentiveType
@@ -29,13 +32,17 @@ import com.example.data.model.MonthlyTargetSnapshot
 import com.example.data.model.PinLockState
 import com.example.data.model.SettlementReceipt
 import com.example.data.model.ShopProfile
+import com.example.data.model.StaffMember
 import com.example.data.model.StockItem
 import com.example.data.model.StockStatus
+import com.example.data.model.UserRole
 import com.example.data.repository.TrackerRepository
+import com.example.ui.screens.AdminDashboardScreen
 import com.example.ui.screens.AuditLogScreen
 import com.example.ui.screens.BulkStockAddScreen
 import com.example.ui.screens.CashBookScreen
 import com.example.ui.screens.ClaimsScreen
+import com.example.ui.screens.CloudSyncRolesScreen
 import com.example.ui.screens.CustomersScreen
 import com.example.ui.screens.IncentivesScreen
 import com.example.ui.screens.InstallmentDetailScreen
@@ -45,6 +52,7 @@ import com.example.ui.screens.PinScreenMode
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.StockInventoryScreen
 import com.example.ui.screens.TargetsScreen
+import com.example.ui.screens.UserDashboardScreen
 import com.example.ui.theme.FirozaTheme
 import com.example.ui.viewmodel.TrackerUiState
 import org.junit.Assert.assertEquals
@@ -519,5 +527,186 @@ class TrackerUiSmokeTest {
         assertEquals(2, checkedOutHints?.size)
         assertEquals("V40 Lite", checkedOutSales?.get(0)?.model)
         assertEquals("Reno 12", checkedOutSales?.get(1)?.model)
+    }
+
+    @Test
+    fun adminDashboardScreen_ownerCanEditStaffRoleAndPermissionRuleOverrides() {
+        var savedStaff: StaffMember? = null
+        val staffMember = StaffMember(
+            id = "staff_1",
+            name = "Rafiq",
+            phone = "01712345678",
+            role = UserRole.STAFF,
+            branchOrShop = "Main",
+            active = true
+        )
+        val state = TrackerUiState(
+            staffMembers = listOf(staffMember),
+            appPrefs = AppPreferences(activeStaffName = "মালিক", activeRole = UserRole.OWNER),
+            cloudSession = CloudSessionState(
+                isConfigured = true,
+                isSignedIn = true,
+                shopId = "shop_1",
+                shopName = "Firoza Telecom",
+                shopJoinCode = "FZ1234",
+                role = UserRole.OWNER,
+                syncStatus = CloudSyncStatus.SYNCED
+            ),
+            isLoading = false
+        )
+
+        composeTestRule.setContent {
+            FirozaTheme {
+                AdminDashboardScreen(
+                    state = state,
+                    onBack = {},
+                    onSyncNow = {},
+                    onPushAllToCloud = {},
+                    onOpenCloudSyncSetup = {},
+                    onOpenStaffShop = {},
+                    onOpenProfitLoss = {},
+                    onOpenAuditLog = {},
+                    onOpenAnalytics = {},
+                    onOpenBackupManager = {},
+                    onOpenUserDashboard = {},
+                    onSaveLocalStaffAccess = { savedStaff = it },
+                    onUpdateCloudMemberAccess = { _, _, _, _, _, _ -> },
+                    onShowMessage = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("admin_dashboard_list")
+            .performScrollToNode(hasTestTag("admin_edit_member_staff_1"))
+        composeTestRule.onNodeWithTag("admin_edit_member_staff_1").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("rule_perm_switch_${AppPermission.VIEW_PROFIT_LOSS.key}")
+            .performScrollTo()
+            .performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("rule_save_button").performClick()
+        composeTestRule.waitForIdle()
+
+        assertEquals(true, savedStaff?.permissionsOverride?.get(AppPermission.VIEW_PROFIT_LOSS.key))
+    }
+
+    @Test
+    fun adminDashboardScreen_deniesAccessForNonAdminStaffRole() {
+        var switchedToUser = false
+        val state = TrackerUiState(
+            appPrefs = AppPreferences(activeStaffName = "Sajib", activeRole = UserRole.STAFF),
+            isLoading = false
+        )
+
+        composeTestRule.setContent {
+            FirozaTheme {
+                AdminDashboardScreen(
+                    state = state,
+                    onBack = {},
+                    onSyncNow = {},
+                    onPushAllToCloud = {},
+                    onOpenCloudSyncSetup = {},
+                    onOpenStaffShop = {},
+                    onOpenProfitLoss = {},
+                    onOpenAuditLog = {},
+                    onOpenAnalytics = {},
+                    onOpenBackupManager = {},
+                    onOpenUserDashboard = { switchedToUser = true },
+                    onSaveLocalStaffAccess = {},
+                    onUpdateCloudMemberAccess = { _, _, _, _, _, _ -> },
+                    onShowMessage = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("admin_denied_open_user_button").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(true, switchedToUser)
+    }
+
+    @Test
+    fun userDashboardScreen_hidesProfitNoticeAndBlocksUnauthorizedActionsForRetailer() {
+        var openedSaleScreen = false
+        var lastMessage = ""
+        val state = TrackerUiState(
+            appPrefs = AppPreferences(
+                activeStaffName = "Imran Retailer",
+                activeRole = UserRole.RETAILER,
+                activeAssignedBrandId = "vivo"
+            ),
+            isLoading = false
+        )
+
+        composeTestRule.setContent {
+            FirozaTheme {
+                UserDashboardScreen(
+                    state = state,
+                    onBack = {},
+                    onSyncNow = {},
+                    onOpenAdminDashboard = {},
+                    onOpenCloudSync = {},
+                    onOpenScanner = {},
+                    onAddDailySale = { openedSaleScreen = true },
+                    onAddMultiSale = {},
+                    onAddInstallmentSale = {},
+                    onOpenStock = {},
+                    onOpenBulkStock = {},
+                    onOpenCustomers = {},
+                    onOpenPolicies = {},
+                    onOpenReminders = {},
+                    onOpenTargets = {},
+                    onShowMessage = { lastMessage = it }
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("user_restricted_profit_notice").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("user_action_daily_sale").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
+        assertEquals(false, openedSaleScreen)
+        org.junit.Assert.assertTrue(lastMessage.contains("অধিকার নেই"))
+    }
+
+    @Test
+    fun cloudSyncRolesScreen_submitsSupabaseSignInCredentials() {
+        var capturedAuth: Pair<String, String>? = null
+        val state = TrackerUiState(
+            cloudSession = CloudSessionState(
+                isConfigured = true,
+                isSignedIn = false,
+                syncStatus = CloudSyncStatus.SIGNED_OUT
+            ),
+            isLoading = false
+        )
+
+        composeTestRule.setContent {
+            FirozaTheme {
+                CloudSyncRolesScreen(
+                    state = state,
+                    onBack = {},
+                    onExportSyncPackage = {},
+                    onImportSyncUri = { _, _ -> },
+                    onConfirmSyncMerge = {},
+                    onSwitchRole = { _, _ -> },
+                    onOpenStaffShop = {},
+                    onSignInSupabase = { email, pass -> capturedAuth = email to pass },
+                    onShowMessage = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("cloud_email_input").performScrollTo().performTextInput("admin@firoza.com")
+        composeTestRule.onNodeWithTag("cloud_password_input").performScrollTo().performTextInput("secret123")
+        composeTestRule.onNodeWithTag("cloud_auth_submit_button").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
+        assertEquals("admin@firoza.com" to "secret123", capturedAuth)
     }
 }

@@ -188,7 +188,7 @@ class TrackerCoreLogicTest {
             ),
             shopProfile = ShopProfile(shopName = "Firoza Mobile", ownerName = "Azad", activeMonth = "জানুয়ারি ২০২৬"),
             customers = listOf(CustomerProfile("cu1", "Jamal", "01711000000", "Mirpur", "123456")),
-            staffMembers = listOf(StaffMember("sf1", "Rafiq", "01811000000", UserRole.MANAGER, "Main", "vivo")),
+            staffMembers = listOf(StaffMember(id = "sf1", name = "Rafiq", phone = "01811000000", role = UserRole.MANAGER, branchOrShop = "Main", assignedBrandId = "vivo")),
             policyDocuments = listOf(PolicyDocument("pd1", "vivo", "Slab Policy", PolicyCategory.TARGET_SLAB, "Q1", "Sell 20+", pinned = true)),
             bankReconciliations = listOf(BankReconciliationEntry("br1", "EMI_RECEIPT", "r1", "PalmPay", "TXN99", 20000.0, 19800.0, ReconciliationStatus.DISCREPANCY)),
             reminders = listOf(ReminderItem("rm1", "Follow up", "Call PalmPay", ReminderCategory.EMI_SETTLEMENT, 1_700_000_000_000L, "vivo")),
@@ -394,5 +394,128 @@ class TrackerCoreLogicTest {
         assertEquals(com.example.core.scanner.ScanSignalStatus.VALID, saleStockMatch.signal)
         assertNotNull(saleStockMatch.matchedInStockItem)
         assertEquals("st_vivo", saleStockMatch.matchedInStockItem!!.id)
+    }
+
+    @Test
+    fun roleAccessControl_resolvesDefaultsOverridesAndInactiveUsers() {
+        val ownerPerms = com.example.core.security.RoleAccessControl.resolvePermissions(UserRole.OWNER)
+        assertEquals(com.example.core.security.AppPermission.entries.size, ownerPerms.size)
+
+        val staffDefaults = com.example.core.security.RoleAccessControl.resolvePermissions(UserRole.STAFF)
+        assertTrue(com.example.core.security.AppPermission.MANAGE_SALES in staffDefaults)
+        assertTrue(com.example.core.security.AppPermission.USE_SCANNER in staffDefaults)
+        assertFalse(com.example.core.security.AppPermission.VIEW_PROFIT_LOSS in staffDefaults)
+        assertFalse(com.example.core.security.AppPermission.ADMIN_DASHBOARD in staffDefaults)
+        assertFalse(com.example.core.security.AppPermission.MANAGE_STAFF_ROLES in staffDefaults)
+
+        val overrides = mapOf(
+            com.example.core.security.AppPermission.VIEW_PROFIT_LOSS.key to true,
+            com.example.core.security.AppPermission.MANAGE_STOCK.key to false
+        )
+        val encoded = com.example.core.security.RoleAccessControl.encodeOverridesJson(overrides)
+        val decoded = com.example.core.security.RoleAccessControl.decodeOverridesJson(encoded)
+        assertEquals(overrides, decoded)
+
+        val staffOverridden = com.example.core.security.RoleAccessControl.resolvePermissions(
+            role = UserRole.STAFF,
+            overrides = decoded,
+            isActive = true
+        )
+        assertTrue(com.example.core.security.AppPermission.VIEW_PROFIT_LOSS in staffOverridden)
+        assertFalse(com.example.core.security.AppPermission.MANAGE_STOCK in staffOverridden)
+
+        val inactivePerms = com.example.core.security.RoleAccessControl.resolvePermissions(
+            role = UserRole.MANAGER,
+            overrides = mapOf(com.example.core.security.AppPermission.ADMIN_DASHBOARD.key to true),
+            isActive = false
+        )
+        assertTrue(inactivePerms.isEmpty())
+    }
+
+    @Test
+    fun supabaseDtoMappers_roundTripCoreAndCloudModels() {
+        val shopId = "shop_abc"
+        val userId = "user_1"
+        with(com.example.data.remote.SupabaseDtoMappers) {
+            val sale = DailySale(
+                id = "ds_cloud_1",
+                brandId = "vivo",
+                model = "Vivo V40",
+                imei = "356938035643809",
+                quantity = 1,
+                unitPrice = 38000.0,
+                totalAmount = 38000.0,
+                costPrice = 32000.0,
+                syncedToTarget = true
+            )
+            val mappedSale = remoteToDailySale(sale.toRemoteJson(shopId, userId))!!
+            assertEquals(sale.id, mappedSale.id)
+            assertEquals(sale.imei, mappedSale.imei)
+            assertEquals(32000.0, mappedSale.costPrice, 0.01)
+            assertTrue(mappedSale.syncedToTarget)
+
+            val receipt = com.example.data.model.SettlementReceipt(
+                id = "rc_cloud_1",
+                amount = 10000.0,
+                dateMillis = 1_700_000_010_000L,
+                bankReference = "BK99"
+            )
+            val emi = InstallmentSale(
+                id = "emi_cloud_1",
+                brandId = "oppo",
+                partnerId = "palm_pay",
+                customerName = "Karim",
+                model = "Reno 12",
+                imei = "358910094218730",
+                saleDateMillis = 1_700_000_000_000L,
+                cashPrice = 34000.0,
+                emiPrice = 36000.0,
+                downPayment = 10000.0,
+                receipts = listOf(receipt)
+            )
+            val mappedReceipt = remoteToReceiptPair(receipt.toRemoteJson(shopId, emi.id, userId))!!.second
+            val mappedEmi = remoteToInstallmentSale(
+                emi.toRemoteJson(shopId, userId),
+                mapOf(emi.id to listOf(mappedReceipt))
+            )!!
+            assertEquals("Karim", mappedEmi.customerName)
+            assertEquals(1, mappedEmi.receipts.size)
+            assertEquals("BK99", mappedEmi.receipts.first().bankReference)
+
+            val stock = StockItem(
+                id = "stk_cloud_1",
+                brandId = "samsung",
+                model = "A55",
+                imei = "861234050001232",
+                buyPrice = 41000.0,
+                status = StockStatus.sold,
+                soldSaleId = "ds_cloud_1"
+            )
+            val mappedStock = remoteToStockItem(stock.toRemoteJson(shopId, userId))!!
+            assertEquals(StockStatus.sold, mappedStock.status)
+            assertEquals("ds_cloud_1", mappedStock.soldSaleId)
+
+            val staff = StaffMember(
+                id = "st_cloud_1",
+                name = "Kamal",
+                phone = "01711223344",
+                email = "kamal@shop.com",
+                role = UserRole.STAFF,
+                branchOrShop = "Main",
+                assignedBrandId = "vivo",
+                active = true,
+                permissionsOverride = mapOf("VIEW_PROFIT_LOSS" to true),
+                deviceTag = "Pixel-8"
+            )
+            val mappedStaff = remoteToStaffMember(staff.toRemoteJson(shopId, userId))!!
+            assertEquals("kamal@shop.com", mappedStaff.email)
+            assertEquals("Pixel-8", mappedStaff.deviceTag)
+            assertEquals(true, mappedStaff.permissionsOverride["VIEW_PROFIT_LOSS"])
+
+            val target = BrandTarget("vivo", targetQty = 20, achievedQty = 9, targetAmount = 500000.0, achievedAmount = 225000.0, month = "মার্চ ২০২৬")
+            val mappedTarget = remoteToBrandTarget(target.toRemoteJson(shopId, userId))!!
+            assertEquals("vivo", mappedTarget.brandId)
+            assertEquals(9, mappedTarget.achievedQty)
+        }
     }
 }

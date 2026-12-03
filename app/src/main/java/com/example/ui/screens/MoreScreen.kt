@@ -35,6 +35,7 @@ import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Payments
+import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.PointOfSale
 import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.QrCodeScanner
@@ -62,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.core.i18n.LocalAppStrings
+import com.example.core.security.AppPermission
 import com.example.data.model.ShopProfile
 import com.example.ui.components.FirozaCard
 import com.example.ui.theme.AppColors
@@ -73,6 +75,7 @@ private data class MoreMenuItem(
     val soft: Color,
     val title: String,
     val subtitle: String,
+    val requiredPermission: AppPermission? = null,
     val onClick: () -> Unit
 )
 
@@ -83,6 +86,11 @@ fun MoreScreen(
     inStockCount: Int = 0,
     isPinEnabled: Boolean = false,
     pendingRemindersCount: Int = 0,
+    isAdmin: Boolean = true,
+    cloudStatusLabel: String = "",
+    hasPermission: (AppPermission) -> Boolean = { true },
+    onOpenAdminDashboard: () -> Unit = {},
+    onOpenUserDashboard: () -> Unit = {},
     onOpenScanner: () -> Unit,
     onOpenScanHistory: () -> Unit,
     onOpenStockInventory: () -> Unit = {},
@@ -113,17 +121,55 @@ fun MoreScreen(
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
-    val items = listOf(
-        MoreMenuItem(
-            tag = "more_scanner_card",
-            icon = Icons.Outlined.QrCodeScanner,
-            color = AppColors.PrimaryDark,
-            soft = AppColors.PrimarySoft,
-            title = "৩৬০° বারকোড ও IMEI স্ক্যানার",
-            subtitle = "ছোট, ঝাপসা বা উল্টানো বারকোড ও IMEI তাৎক্ষণিক স্ক্যান, Luhn যাচাই ও সতর্কতা টোন",
-            onClick = onOpenScanner
-        ),
-        MoreMenuItem(
+    val items = buildList {
+        if (isAdmin) {
+            add(
+                MoreMenuItem(
+                    tag = "more_admin_dashboard_card",
+                    icon = Icons.Outlined.AdminPanelSettings,
+                    color = AppColors.PrimaryDark,
+                    soft = AppColors.PrimarySoft,
+                    title = strings.adminDashboardTitle,
+                    subtitle = "মাল্টি-ডিভাইস ক্লাউড টিম, রোল/পারমিশন রুল, SQL মাইগ্রেশন ও লাইভ অডিট",
+                    requiredPermission = AppPermission.ADMIN_DASHBOARD,
+                    onClick = onOpenAdminDashboard
+                )
+            )
+        }
+        add(
+            MoreMenuItem(
+                tag = "more_user_dashboard_card",
+                icon = Icons.Outlined.PersonOutline,
+                color = AppColors.Info,
+                soft = AppColors.InfoSoft,
+                title = strings.userDashboardTitle,
+                subtitle = "আপনার রোল ও দায়িত্বপ্রাপ্ত ব্র্যান্ড অনুযায়ী কাজের প্যানেল ও সীমাবদ্ধতা",
+                onClick = onOpenUserDashboard
+            )
+        )
+        add(
+            MoreMenuItem(
+                tag = "more_cloud_sync_roles_card",
+                icon = Icons.Outlined.SyncAlt,
+                color = AppColors.Success,
+                soft = AppColors.SuccessSoft,
+                title = strings.cloudSyncRolesTitle,
+                subtitle = cloudStatusLabel.ifBlank { "সুপাবেজ মাল্টি-ডিভাইস সিংক, ওয়ার্কস্পেস যোগদান ও রোল অ্যাক্সেস" },
+                onClick = onOpenCloudSyncRoles
+            )
+        )
+        add(
+            MoreMenuItem(
+                tag = "more_scanner_card",
+                icon = Icons.Outlined.QrCodeScanner,
+                color = AppColors.PrimaryDark,
+                soft = AppColors.PrimarySoft,
+                title = "৩৬০° বারকোড ও IMEI স্ক্যানার",
+                subtitle = "ছোট, ঝাপসা বা উল্টানো বারকোড ও IMEI তাৎক্ষণিক স্ক্যান, Luhn যাচাই ও সতর্কতা টোন",
+                onClick = onOpenScanner
+            )
+        )
+        add(MoreMenuItem(
             tag = "more_scan_history_card",
             icon = Icons.Outlined.QrCode2,
             color = AppColors.Success,
@@ -131,53 +177,58 @@ fun MoreScreen(
             title = "স্ক্যান হিস্ট্রি ও বারকোড তৈরি",
             subtitle = "আগের স্ক্যান করা IMEI/কোড তালিকা, CSV এক্সপোর্ট ও নতুন Code-128 / QR কোড তৈরি",
             onClick = onOpenScanHistory
-        ),
-        MoreMenuItem(
+        ))
+        add(MoreMenuItem(
             tag = "more_stock_card",
             icon = Icons.Outlined.Inventory2,
             color = AppColors.Primary,
             soft = AppColors.PrimarySoft,
             title = "স্টক ও IMEI ইনভেন্টরি ($inStockCount পিস)",
             subtitle = "দোকানের থাকা ফোনের IMEI, ভ্যারিয়েন্ট ও কেনা দাম সংরক্ষণ ও সরাসরি বিক্রি",
+            requiredPermission = AppPermission.MANAGE_STOCK,
             onClick = onOpenStockInventory
-        ),
-        MoreMenuItem(
+        ))
+        add(MoreMenuItem(
             tag = "more_pnl_card",
             icon = Icons.Outlined.TrendingUp,
             color = AppColors.Success,
             soft = AppColors.SuccessSoft,
             title = "প্রফিট ও লস (P&L) ট্র্যাকার",
             subtitle = "কোন প্রোডাক্টে কত লাভ বা লস এবং মাস শেষের সম্পূর্ণ নিট মুনাফা দেখুন",
+            requiredPermission = AppPermission.VIEW_PROFIT_LOSS,
             onClick = onOpenProfitLoss
-        ),
-        MoreMenuItem(
+        ))
+        add(MoreMenuItem(
             tag = "more_liftings_card",
             icon = Icons.Outlined.Inventory2,
             color = AppColors.PrimaryDark,
             soft = AppColors.PrimarySoft,
             title = "লিফটিং লাভ-লস হিসাব",
             subtitle = "স্টক লিফটিং খরচ, রিবেট, প্রাইস ড্রপ লস ও ব্যাচ-ভিত্তিক আয়-ব্যয়",
+            requiredPermission = AppPermission.VIEW_PROFIT_LOSS,
             onClick = onOpenLiftings
-        ),
-        MoreMenuItem(
+        ))
+        add(MoreMenuItem(
             tag = "more_offer_actions_card",
             icon = Icons.Outlined.Flag,
             color = AppColors.Info,
             soft = AppColors.InfoSoft,
             title = "মাস/অফার অ্যাকশন অবস্থা",
             subtitle = "মাস বা অফার শেষে কতটুকু অ্যাসিভ হলো, কী বাকি এবং কত লাভ হলো",
+            requiredPermission = AppPermission.VIEW_PROFIT_LOSS,
             onClick = onOpenOfferActions
-        ),
-        MoreMenuItem(
+        ))
+        add(MoreMenuItem(
             tag = "more_daily_sales_card",
             icon = Icons.Outlined.PointOfSale,
             color = AppColors.Primary,
             soft = AppColors.PrimarySoft,
             title = "দৈনিক বিক্রি খাতা",
             subtitle = "নগদ, বিকাশ, নগদ ও কার্ডের প্রতিদিনকার মোবাইল বিক্রি লিখুন ও CSV নিন",
+            requiredPermission = AppPermission.MANAGE_SALES,
             onClick = onOpenDailySales
-        ),
-        MoreMenuItem(
+        ))
+        add(MoreMenuItem(
             tag = "more_global_search_card",
             icon = Icons.Outlined.Search,
             color = AppColors.Info,
@@ -185,8 +236,8 @@ fun MoreScreen(
             title = "খোঁজ ও IMEI যাচাই",
             subtitle = "ব্র্যান্ড, মডেল, IMEI, ক্রেতা বা ফোন নম্বর দিয়ে এক জায়গা থেকে খুঁজুন",
             onClick = onOpenSearch
-        ),
-        MoreMenuItem(
+        ))
+        add(MoreMenuItem(
             tag = "more_incentives_card",
             icon = Icons.Outlined.Payments,
             color = AppColors.Primary,
@@ -194,8 +245,8 @@ fun MoreScreen(
             title = "ইনসেনটিভ",
             subtitle = "রিটেইলার, ব্র্যান্ড শপ ও ডিলার হাউসের ইনসেনটিভ নিয়ম",
             onClick = onOpenIncentives
-        ),
-        MoreMenuItem(
+        ))
+        add(MoreMenuItem(
             tag = "more_calculator_card",
             icon = Icons.Outlined.Calculate,
             color = AppColors.Success,
@@ -203,8 +254,8 @@ fun MoreScreen(
             title = "ইনসেনটিভ ক্যালকুলেটর",
             subtitle = "বিক্রিত পিস ও স্ল্যাব বোনাস হিসাব করে এক ট্যাপে ক্লেইম বানান",
             onClick = onOpenCalculator
-        ),
-        MoreMenuItem(
+        ))
+        add(MoreMenuItem(
             tag = "more_claims_card",
             icon = Icons.Outlined.ReceiptLong,
             color = AppColors.Warning,
@@ -212,17 +263,18 @@ fun MoreScreen(
             title = "ক্লেইম",
             subtitle = "ইনসেনটিভ ক্লেইমের অবস্থা — অপেক্ষমাণ / অনুমোদিত / পরিশোধিত",
             onClick = onOpenClaims
-        ),
-        MoreMenuItem(
+        ))
+        add(MoreMenuItem(
             tag = "more_reports_card",
             icon = Icons.Outlined.BarChart,
             color = AppColors.Info,
             soft = AppColors.InfoSoft,
             title = "রিপোর্ট",
             subtitle = "টার্গেট বনাম অর্জনের চার্ট, দৈনিক বিক্রি ও পার্টনার সেটেলমেন্ট রিপোর্ট",
+            requiredPermission = AppPermission.VIEW_ANALYTICS_REPORTS,
             onClick = onOpenReports
-        ),
-        MoreMenuItem(
+        ))
+        add(MoreMenuItem(
             tag = "more_partners_card",
             icon = Icons.Outlined.Handshake,
             color = AppColors.Success,
@@ -230,8 +282,8 @@ fun MoreScreen(
             title = "ফাইন্যান্স পার্টনার",
             subtitle = "কোন ব্র্যান্ডের জন্য কোন পার্টনার, শর্ত ও সতর্কতা",
             onClick = onOpenPartners
-        ),
-        MoreMenuItem(
+        ))
+        add(MoreMenuItem(
             tag = "more_shop_profile_card",
             icon = Icons.Outlined.Storefront,
             color = AppColors.PrimaryDark,
@@ -239,8 +291,8 @@ fun MoreScreen(
             title = "দোকানের প্রোফাইল ও মাস",
             subtitle = "${shopProfile.shopName} • ${shopProfile.activeMonth}",
             onClick = onOpenShopProfile
-        ),
-        MoreMenuItem(
+        ))
+        add(MoreMenuItem(
             tag = "more_pin_lock_card",
             icon = Icons.Outlined.Lock,
             color = if (isPinEnabled) AppColors.Success else AppColors.PrimaryDark,
@@ -248,17 +300,18 @@ fun MoreScreen(
             title = "অ্যাপ পিন লক ও নিরাপত্তা",
             subtitle = if (isPinEnabled) "পিন লক চালু আছে — পরিবর্তন বা বন্ধ করুন" else "৪–৬ সংখ্যার পিন লক চালু করুন",
             onClick = onOpenPinSetup
-        ),
-        MoreMenuItem(
+        ))
+        add(MoreMenuItem(
             tag = "more_cash_book_card",
             icon = Icons.Outlined.AccountBalanceWallet,
             color = AppColors.Success,
             soft = AppColors.SuccessSoft,
             title = strings.cashBookTitle,
             subtitle = "দৈনিক নগদ জমা-খরচ, বিক্রি থেকে স্বয়ংক্রিয় জমা ও হাতে থাকা ক্যাশ ব্যালেন্স",
+            requiredPermission = AppPermission.VIEW_CASH_BOOK,
             onClick = onOpenCashBook
-        ),
-        MoreMenuItem(
+        ))
+        add(MoreMenuItem(
             tag = "more_customers_card",
             icon = Icons.Outlined.Groups,
             color = AppColors.Primary,
@@ -266,17 +319,18 @@ fun MoreScreen(
             title = strings.customersTitle,
             subtitle = "সব নগদ ও কিস্তি ক্রেতার কেনাকাটার ইতিহাস, ফোন ও নোট",
             onClick = onOpenCustomers
-        ),
-        MoreMenuItem(
+        ))
+        add(MoreMenuItem(
             tag = "more_analytics_card",
             icon = Icons.Outlined.Analytics,
             color = AppColors.Info,
             soft = AppColors.InfoSoft,
             title = strings.analyticsTitle,
             subtitle = "ব্র্যান্ডভিত্তিক আয় ও লাভ, পেমেন্ট ভাগ, সেরা মডেল এবং পার্টনার সেটেলমেন্ট গতি",
+            requiredPermission = AppPermission.VIEW_ANALYTICS_REPORTS,
             onClick = onOpenAnalytics
-        ),
-        MoreMenuItem(
+        ))
+        add(MoreMenuItem(
             tag = "more_reminders_card",
             icon = Icons.Outlined.NotificationsActive,
             color = if (pendingRemindersCount > 0) AppColors.Warning else AppColors.PrimaryDark,
@@ -284,17 +338,18 @@ fun MoreScreen(
             title = "${strings.remindersTitle}${if (pendingRemindersCount > 0) " ($pendingRemindersCount)" else ""}",
             subtitle = "বকেয়া কিস্তি ও ক্লেইম অ্যালার্ট, নিজস্ব রিমাইন্ডার এবং সিস্টেম নোটিফিকেশন",
             onClick = onOpenReminders
-        ),
-        MoreMenuItem(
+        ))
+        add(MoreMenuItem(
             tag = "more_reconciliation_card",
             icon = Icons.Outlined.AccountBalance,
             color = AppColors.PrimaryDark,
             soft = AppColors.PrimarySoft,
             title = strings.bankReconciliationTitle,
             subtitle = "EMI রিসিট ও ক্লেইমের টাকা ব্যাংক/MFS স্টেটমেন্টের সাথে মিলান",
+            requiredPermission = AppPermission.MANAGE_BANK_RECONCILIATION,
             onClick = onOpenBankReconciliation
-        ),
-        MoreMenuItem(
+        ))
+        add(MoreMenuItem(
             tag = "more_policy_store_card",
             icon = Icons.Outlined.Description,
             color = AppColors.Info,
@@ -302,44 +357,38 @@ fun MoreScreen(
             title = strings.policyStoreTitle,
             subtitle = "ব্র্যান্ড সার্কুলার, স্ল্যাব, প্রাইস প্রোটেকশন ও ডেমো পলিসি সংরক্ষণ",
             onClick = onOpenPolicyStore
-        ),
-        MoreMenuItem(
+        ))
+        add(MoreMenuItem(
             tag = "more_staff_shop_card",
             icon = Icons.Outlined.AdminPanelSettings,
             color = AppColors.Primary,
             soft = AppColors.PrimarySoft,
             title = strings.staffShopTitle,
-            subtitle = "স্টাফ ও রিটেইলার তালিকা, শাখা এবং বর্তমান ইউজার রোল সুইচার",
+            subtitle = "স্টাফ ও রিটেইলার তালিকা, শাখা এবং রোল ও পারমিশন পরিচালনা",
+            requiredPermission = AppPermission.MANAGE_STAFF_ROLES,
             onClick = onOpenStaffShop
-        ),
-        MoreMenuItem(
-            tag = "more_cloud_sync_roles_card",
-            icon = Icons.Outlined.SyncAlt,
-            color = AppColors.Info,
-            soft = AppColors.InfoSoft,
-            title = strings.cloudSyncRolesTitle,
-            subtitle = "অফলাইন ডিভাইস-টু-ডিভাইস সিংক প্যাকেজ ও ইউজার রোল অধিকার তালিকা",
-            onClick = onOpenCloudSyncRoles
-        ),
-        MoreMenuItem(
+        ))
+        add(MoreMenuItem(
             tag = "more_audit_log_card",
             icon = Icons.Outlined.History,
             color = AppColors.Warning,
             soft = AppColors.WarningSoft,
             title = strings.auditLogTitle,
             subtitle = "বিক্রি, রিসিট, স্টক ও সেটিংসের স্বয়ংক্রিয় অডিট ইতিহাস এবং CSV",
+            requiredPermission = AppPermission.VIEW_AUDIT_LOG,
             onClick = onOpenAuditLog
-        ),
-        MoreMenuItem(
+        ))
+        add(MoreMenuItem(
             tag = "more_backup_manager_card",
             icon = Icons.Outlined.FolderCopy,
             color = AppColors.PrimaryDark,
             soft = AppColors.PrimarySoft,
             title = strings.backupManagerTitle,
             subtitle = "ফোনে সেভ থাকা সব ব্যাকআপ, সেফটি স্ন্যাপশট ও CSV ফাইল পরিচালনা",
+            requiredPermission = AppPermission.MANAGE_BACKUP_SYNC,
             onClick = onOpenBackupManager
-        ),
-        MoreMenuItem(
+        ))
+        add(MoreMenuItem(
             tag = "more_settings_card",
             icon = Icons.Outlined.Backup,
             color = AppColors.PrimaryDark,
@@ -347,8 +396,8 @@ fun MoreScreen(
             title = strings.settingsTitle,
             subtitle = "ডার্ক মোড, ভাষা, পিন লক ও এনক্রিপ্টেড ব্যাকআপ / রিস্টোর",
             onClick = onOpenSettings
-        ),
-        MoreMenuItem(
+        ))
+        add(MoreMenuItem(
             tag = "more_help_guide_card",
             icon = Icons.Outlined.HelpOutline,
             color = AppColors.Info,
@@ -356,8 +405,8 @@ fun MoreScreen(
             title = "ব্যবহার নির্দেশিকা",
             subtitle = "বিক্রি খাতা, টার্গেট, ইনসেনটিভ, ক্লেইম, EMI হিসাব ও ব্যাকআপ নির্দেশিকা",
             onClick = onOpenHelpGuide
-        )
-    )
+        ))
+    }
 
     Scaffold(
         modifier = modifier,
@@ -384,6 +433,7 @@ fun MoreScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             items(items, key = { it.tag }) { item ->
+                val permAllowed = item.requiredPermission == null || hasPermission(item.requiredPermission)
                 FirozaCard(
                     onClick = item.onClick,
                     modifier = Modifier
@@ -423,6 +473,15 @@ fun MoreScreen(
                                 fontSize = 13.5.sp,
                                 color = AppColors.TextSecondary
                             )
+                        }
+                        if (!permAllowed) {
+                            Icon(
+                                imageVector = Icons.Outlined.Lock,
+                                contentDescription = "অনুমতি সীমিত",
+                                tint = AppColors.Warning,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
                         }
                         Icon(
                             imageVector = Icons.Outlined.ChevronRight,

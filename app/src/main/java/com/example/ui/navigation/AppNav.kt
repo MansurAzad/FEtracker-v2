@@ -178,4 +178,10 @@ sealed interface AppRoute {
 
     @Serializable
     data object CloudSyncRoles : AppRoute
+
+    @Serializable
+    data object AdminDashboard : AppRoute
+
+    @Serializable
+    data object UserDashboard : AppRoute
 }
