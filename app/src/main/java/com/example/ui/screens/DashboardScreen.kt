@@ -770,7 +770,11 @@ fun DashboardScreen(
                             modifier = Modifier.weight(1f)
                         )
                         StatCard(
-                            title = "স্টকে হ্যান্ডসেট (${Fmt.taka(state.inStockValue)})",
+                            title = if (state.hasPermission(AppPermission.VIEW_PROFIT_LOSS)) {
+                                "স্টকে হ্যান্ডসেট (${Fmt.taka(state.inStockValue)})"
+                            } else {
+                                "স্টকে হ্যান্ডসেট"
+                            },
                             value = "${Fmt.qty(state.inStockCount)} পিস",
                             icon = Icons.Outlined.Inventory2,
                             color = AppColors.Info,

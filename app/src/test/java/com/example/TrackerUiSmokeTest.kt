@@ -709,4 +709,44 @@ class TrackerUiSmokeTest {
 
         assertEquals("admin@firoza.com" to "secret123", capturedAuth)
     }
+
+    @Test
+    fun stockInventoryScreen_hidesBuyCostAndStockValueForStaffWithoutPnlPermission() {
+        val state = TrackerUiState(
+            stockItems = listOf(
+                StockItem(
+                    id = "st_priv_1",
+                    brandId = "vivo",
+                    model = "V40 Pro",
+                    imei = "356938035643809",
+                    buyPrice = 49500.0,
+                    status = StockStatus.inStock
+                )
+            ),
+            appPrefs = AppPreferences(
+                activeStaffName = "Karim Staff",
+                activeRole = UserRole.STAFF
+            ),
+            isLoading = false
+        )
+
+        composeTestRule.setContent {
+            FirozaTheme {
+                StockInventoryScreen(
+                    state = state,
+                    onBack = {},
+                    onSaveStock = {},
+                    onDeleteStock = {},
+                    onSellCash = {},
+                    onSellInstallment = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("V40 Pro").assertIsDisplayed()
+        assertEquals(0, composeTestRule.onAllNodesWithText("49,500", substring = true).fetchSemanticsNodes().size)
+        assertEquals(0, composeTestRule.onAllNodesWithText("স্টক মূল্য", substring = true).fetchSemanticsNodes().size)
+    }
 }
+

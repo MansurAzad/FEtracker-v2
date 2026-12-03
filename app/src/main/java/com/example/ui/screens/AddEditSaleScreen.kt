@@ -61,6 +61,7 @@ import com.example.R
 import com.example.core.constants.brandById
 import com.example.core.constants.kBrands
 import com.example.core.scanner.BarcodeValidator
+import com.example.core.security.AppPermission
 import com.example.core.utils.Fmt
 import com.example.data.model.DailySale
 import com.example.ui.components.FirozaCard
@@ -84,6 +85,7 @@ fun AddEditSaleScreen(
     onBack: () -> Unit,
     onSave: (sale: DailySale, syncTarget: Boolean, stockIdHint: String?) -> Unit
 ) {
+    val canViewPnl = state.hasPermission(AppPermission.VIEW_PROFIT_LOSS)
     val existing = remember(saleId, state.dailySales) {
         saleId?.let { id -> state.dailySales.firstOrNull { it.id == id } }
     }
@@ -393,8 +395,9 @@ fun AddEditSaleScreen(
                     onExpandedChange = { liftingExpanded = it }
                 ) {
                     OutlinedTextField(
-                        value = selectedLifting?.let { "${it.title} (${Fmt.taka(it.effectiveUnitCost)}/পিস)" }
-                            ?: "কোনো লিফটিং ব্যাচের সাথে যুক্ত নয়",
+                        value = selectedLifting?.let {
+                            if (canViewPnl) "${it.title} (${Fmt.taka(it.effectiveUnitCost)}/পিস)" else it.title
+                        } ?: "কোনো লিফটিং ব্যাচের সাথে যুক্ত নয়",
                         onValueChange = {},
                         readOnly = true,
                         label = { Text("লিফটিং ব্যাচ (ঐচ্ছিক — স্টক লিংক)") },
@@ -417,7 +420,11 @@ fun AddEditSaleScreen(
                         )
                         brandLiftings.forEach { batch ->
                             DropdownMenuItem(
-                                text = { Text("${batch.title} • ${Fmt.taka(batch.effectiveUnitCost)}") },
+                                text = {
+                                    Text(
+                                        if (canViewPnl) "${batch.title} • ${Fmt.taka(batch.effectiveUnitCost)}" else batch.title
+                                    )
+                                },
                                 onClick = {
                                     liftingId = batch.id
                                     if (costPriceText.isBlank() && batch.effectiveUnitCost > 0.0) {
@@ -434,66 +441,68 @@ fun AddEditSaleScreen(
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                OutlinedTextField(
-                    value = costPriceText,
-                    onValueChange = { costPriceText = it },
-                    label = { Text("প্রতি পিস কেনা দাম (৳)") },
-                    placeholder = { Text("লাভ-ক্ষতির জন্য", fontSize = 12.sp) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .weight(1.2f)
-                        .testTag("daily_sale_cost_input")
-                )
-                OutlinedTextField(
-                    value = extraCostText,
-                    onValueChange = { extraCostText = it },
-                    label = { Text("অতিরিক্ত খরচ (৳)") },
-                    placeholder = { Text("গিফট/ডিসকাউন্ট", fontSize = 11.5.sp) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            if (effectiveUnitCost > 0.0 && calculatedTotal > 0.0) {
-                val isProfit = profitPreview >= 0.0
-                val cardBg = if (isProfit) AppColors.SuccessSoft else AppColors.DangerSoft
-                val cardFg = if (isProfit) AppColors.Success else AppColors.Danger
-                val marginPct = if (totalCostPreview > 0.0) (profitPreview / totalCostPreview * 100.0) else 0.0
-                FirozaCard(containerColor = cardBg) {
-                    Row(
+            if (canViewPnl) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    OutlinedTextField(
+                        value = costPriceText,
+                        onValueChange = { costPriceText = it },
+                        label = { Text("প্রতি পিস কেনা দাম (৳)") },
+                        placeholder = { Text("লাভ-ক্ষতির জন্য", fontSize = 12.sp) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                            .weight(1.2f)
+                            .testTag("daily_sale_cost_input")
+                    )
+                    OutlinedTextField(
+                        value = extraCostText,
+                        onValueChange = { extraCostText = it },
+                        label = { Text("অতিরিক্ত খরচ (৳)") },
+                        placeholder = { Text("গিফট/ডিসকাউন্ট", fontSize = 11.5.sp) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                if (effectiveUnitCost > 0.0 && calculatedTotal > 0.0) {
+                    val isProfit = profitPreview >= 0.0
+                    val cardBg = if (isProfit) AppColors.SuccessSoft else AppColors.DangerSoft
+                    val cardFg = if (isProfit) AppColors.Success else AppColors.Danger
+                    val marginPct = if (totalCostPreview > 0.0) (profitPreview / totalCostPreview * 100.0) else 0.0
+                    FirozaCard(containerColor = cardBg) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (isProfit) "আনুমানিক লাভ (Profit)" else "সতর্কতা — এই বিক্রিতে লস!",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.5.sp,
+                                    color = cardFg
+                                )
+                                Text(
+                                    text = "মোট খরচ: ${Fmt.taka(totalCostPreview)} • মার্জিন ${Fmt.percent(marginPct)}",
+                                    fontSize = 12.sp,
+                                    color = AppColors.TextSecondary
+                                )
+                            }
                             Text(
-                                text = if (isProfit) "আনুমানিক লাভ (Profit)" else "সতর্কতা — এই বিক্রিতে লস!",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.5.sp,
+                                text = "${if (isProfit) "+" else "-"}${Fmt.taka(kotlin.math.abs(profitPreview))}",
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 17.sp,
                                 color = cardFg
                             )
-                            Text(
-                                text = "মোট খরচ: ${Fmt.taka(totalCostPreview)} • মার্জিন ${Fmt.percent(marginPct)}",
-                                fontSize = 12.sp,
-                                color = AppColors.TextSecondary
-                            )
                         }
-                        Text(
-                            text = "${if (isProfit) "+" else "-"}${Fmt.taka(kotlin.math.abs(profitPreview))}",
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 17.sp,
-                            color = cardFg
-                        )
                     }
                 }
             }

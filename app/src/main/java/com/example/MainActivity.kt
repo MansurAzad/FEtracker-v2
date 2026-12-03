@@ -49,6 +49,7 @@ import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -334,11 +335,32 @@ fun FirozaTrackerApp(vm: TrackerViewModel = viewModel()) {
                         }
                     }
                 ) { innerPadding ->
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(innerPadding)
                     ) {
+                        if (!state.appPrefs.activeUserIsActive) {
+                            Surface(
+                                color = AppColors.DangerSoft,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("suspended_account_banner")
+                            ) {
+                                Text(
+                                    text = "আপনার অ্যাকাউন্টটি অ্যাডমিন কর্তৃক সাময়িকভাবে নিষ্ক্রিয় (Suspended) করা হয়েছে — সব সম্পাদনা ও কার্যক্রম লক করা আছে।",
+                                    color = AppColors.Danger,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                        ) {
                         if (showTopNavigation && useRail) {
                             NavigationRail(
                                 containerColor = AppColors.Surface
@@ -482,8 +504,10 @@ fun FirozaTrackerApp(vm: TrackerViewModel = viewModel()) {
                                     onAddSale = { navController.navigate(AppRoute.AddEditInstallmentSale()) },
                                     onOpenSale = { saleId -> navController.navigate(AppRoute.InstallmentDetail(saleId)) },
                                     onDownloadCsv = {
-                                        vm.exportCsv { res ->
-                                            res.onFailure { showMessage("কাজটি হয়নি: ${it.message}") }
+                                        guardAction(AppPermission.VIEW_ANALYTICS_REPORTS) {
+                                            vm.exportCsv { res ->
+                                                res.onFailure { showMessage("কাজটি হয়নি: ${it.message}") }
+                                            }
                                         }
                                     },
                                     onShowMessage = ::showMessage
@@ -543,10 +567,16 @@ fun FirozaTrackerApp(vm: TrackerViewModel = viewModel()) {
                                     state = state,
                                     onBack = { navController.popBackStack() },
                                     onEditTarget = { brandId -> navController.navigate(AppRoute.EditTarget(brandId)) },
-                                    onQuickIncrement = { brandId -> vm.incrementTargetAchieved(brandId, delta = 1) },
+                                    onQuickIncrement = { brandId ->
+                                        guardAction(AppPermission.MANAGE_TARGETS) {
+                                            vm.incrementTargetAchieved(brandId, delta = 1)
+                                        }
+                                    },
                                     onSavePolicyNote = { brandId, note ->
-                                        vm.saveBrandPolicyNote(brandId, note)
-                                        showMessage("পলিসি নোট সংরক্ষণ হয়েছে")
+                                        guardAction(AppPermission.MANAGE_POLICIES) {
+                                            vm.saveBrandPolicyNote(brandId, note)
+                                            showMessage("পলিসি নোট সংরক্ষণ হয়েছে")
+                                        }
                                     },
                                     onAddDailySale = { brandId ->
                                         navController.navigate(AppRoute.AddEditSale(initialBrandId = brandId))
@@ -559,8 +589,10 @@ fun FirozaTrackerApp(vm: TrackerViewModel = viewModel()) {
                                         navController.navigate(AppRoute.AddEditIncentive(ruleId = ruleId))
                                     },
                                     onDeleteIncentive = { ruleId ->
-                                        vm.removeIncentive(ruleId)
-                                        showMessage("ইনসেনটিভ নিয়ম মোছা হয়েছে")
+                                        guardAction(AppPermission.MANAGE_CLAIMS_INCENTIVES) {
+                                            vm.removeIncentive(ruleId)
+                                            showMessage("ইনসেনটিভ নিয়ম মোছা হয়েছে")
+                                        }
                                     },
                                     onCreateClaimFromRule = { rule ->
                                         val qty = state.targetForBrand(rule.brandId).achievedQty
@@ -647,8 +679,10 @@ fun FirozaTrackerApp(vm: TrackerViewModel = viewModel()) {
                                         }
                                     },
                                     onExportCsv = {
-                                        vm.exportDailySalesCsv { res ->
-                                            res.onFailure { showMessage("কাজটি হয়নি: ${it.message}") }
+                                        guardAction(AppPermission.VIEW_ANALYTICS_REPORTS) {
+                                            vm.exportDailySalesCsv { res ->
+                                                res.onFailure { showMessage("কাজটি হয়নি: ${it.message}") }
+                                            }
                                         }
                                     }
                                 )
@@ -895,7 +929,12 @@ fun FirozaTrackerApp(vm: TrackerViewModel = viewModel()) {
                                     onEditIncentive = { ruleId ->
                                         navController.navigate(AppRoute.AddEditIncentive(ruleId = ruleId))
                                     },
-                                    onDeleteIncentive = { ruleId -> vm.removeIncentive(ruleId) },
+                                    onDeleteIncentive = { ruleId ->
+                                        guardAction(AppPermission.MANAGE_CLAIMS_INCENTIVES) {
+                                            vm.removeIncentive(ruleId)
+                                            showMessage("ইনসেনটিভ নিয়ম মোছা হয়েছে")
+                                        }
+                                    },
                                     onCreateClaimFromRule = { rule ->
                                         val qty = state.targetForBrand(rule.brandId).achievedQty
                                         val calcAmount = state.autoEstimatedForRule(rule).takeIf { it > 0.0 }
@@ -931,13 +970,22 @@ fun FirozaTrackerApp(vm: TrackerViewModel = viewModel()) {
 
                             composable<AppRoute.AddEditIncentive> { entry ->
                                 val route = entry.toRoute<AppRoute.AddEditIncentive>()
-                                AddIncentiveScreen(
-                                    state = state,
-                                    ruleId = route.ruleId,
-                                    initialBrandId = route.initialBrandId,
+                                PermissionGate(
+                                    allowed = state.hasPermission(AppPermission.MANAGE_CLAIMS_INCENTIVES),
+                                    screenTitle = "ইনসেনটিভ নিয়ম",
+                                    requiredPermission = AppPermission.MANAGE_CLAIMS_INCENTIVES,
+                                    activeRole = state.appPrefs.activeRole,
                                     onBack = { navController.popBackStack() },
-                                    onSave = { rule -> vm.saveIncentive(rule) }
-                                )
+                                    onOpenUserDashboard = { navController.navigate(AppRoute.UserDashboard) }
+                                ) {
+                                    AddIncentiveScreen(
+                                        state = state,
+                                        ruleId = route.ruleId,
+                                        initialBrandId = route.initialBrandId,
+                                        onBack = { navController.popBackStack() },
+                                        onSave = { rule -> vm.saveIncentive(rule) }
+                                    )
+                                }
                             }
 
                             composable<AppRoute.Claims> { entry ->
@@ -1128,8 +1176,10 @@ fun FirozaTrackerApp(vm: TrackerViewModel = viewModel()) {
                                         }
                                     },
                                     onExportCsv = {
-                                        vm.exportCsv { res ->
-                                            res.onFailure { showMessage("কাজটি হয়নি: ${it.message}") }
+                                        guardAction(AppPermission.VIEW_ANALYTICS_REPORTS) {
+                                            vm.exportCsv { res ->
+                                                res.onFailure { showMessage("কাজটি হয়নি: ${it.message}") }
+                                            }
                                         }
                                     },
                                     onExportProfitLossCsv = {
@@ -1204,8 +1254,14 @@ fun FirozaTrackerApp(vm: TrackerViewModel = viewModel()) {
                                     currentProfile = state.shopProfile,
                                     onBack = { navController.popBackStack() },
                                     onSave = { profile ->
-                                        vm.saveShopProfile(profile)
-                                        showMessage("দোকানের প্রোফাইল সংরক্ষণ হয়েছে")
+                                        if (state.cloudSession.hasWorkspace && !state.isAdmin) {
+                                            showMessage("শুধুমাত্র অ্যাডমিন (Owner) দোকানের প্রোফাইল পরিবর্তন করতে পারবেন")
+                                        } else {
+                                            guardAction(AppPermission.MANAGE_BACKUP_SYNC) {
+                                                vm.saveShopProfile(profile)
+                                                showMessage("দোকানের প্রোফাইল সংরক্ষণ হয়েছে")
+                                            }
+                                        }
                                     }
                                 )
                             }
@@ -1250,61 +1306,70 @@ fun FirozaTrackerApp(vm: TrackerViewModel = viewModel()) {
 
                             composable<AppRoute.BarcodeScanner> { entry ->
                                 val route = entry.toRoute<AppRoute.BarcodeScanner>()
-                                BarcodeScannerScreen(
-                                    state = state,
-                                    initialMode = route.mode,
-                                    initialScannerContext = route.scannerContext,
-                                    isReturnMode = !route.returnKey.isNullOrBlank(),
-                                    isMultiReturnMode = !route.multiReturnKey.isNullOrBlank(),
+                                PermissionGate(
+                                    allowed = state.hasPermission(AppPermission.USE_SCANNER),
+                                    screenTitle = "বারকোড স্ক্যানার",
+                                    requiredPermission = AppPermission.USE_SCANNER,
+                                    activeRole = state.appPrefs.activeRole,
                                     onBack = { navController.popBackStack() },
-                                    onReturnScannedCode = route.returnKey?.let { key ->
-                                        { code ->
-                                            navController.previousBackStackEntry?.savedStateHandle?.set(key, code)
-                                            navController.popBackStack()
-                                        }
-                                    },
-                                    onReturnBatchCodes = route.multiReturnKey?.let { key ->
-                                        { codes ->
-                                            navController.previousBackStackEntry?.savedStateHandle?.set(
-                                                key,
-                                                ArrayList(codes)
+                                    onOpenUserDashboard = { navController.navigate(AppRoute.UserDashboard) }
+                                ) {
+                                    BarcodeScannerScreen(
+                                        state = state,
+                                        initialMode = route.mode,
+                                        initialScannerContext = route.scannerContext,
+                                        isReturnMode = !route.returnKey.isNullOrBlank(),
+                                        isMultiReturnMode = !route.multiReturnKey.isNullOrBlank(),
+                                        onBack = { navController.popBackStack() },
+                                        onReturnScannedCode = route.returnKey?.let { key ->
+                                            { code ->
+                                                navController.previousBackStackEntry?.savedStateHandle?.set(key, code)
+                                                navController.popBackStack()
+                                            }
+                                        },
+                                        onReturnBatchCodes = route.multiReturnKey?.let { key ->
+                                            { codes ->
+                                                navController.previousBackStackEntry?.savedStateHandle?.set(
+                                                    key,
+                                                    ArrayList(codes)
+                                                )
+                                                navController.popBackStack()
+                                            }
+                                        },
+                                        onSaveScanRecord = { record -> vm.saveScanRecord(record) },
+                                        onOpenHistory = { navController.navigate(AppRoute.ScanHistory(initialTab = 0)) },
+                                        onAddDailySaleWithImei = { imei ->
+                                            navController.navigate(AppRoute.AddEditSale(initialImei = imei))
+                                        },
+                                        onAddInstallmentWithImei = { imei ->
+                                            navController.navigate(AppRoute.AddEditInstallmentSale(initialImei = imei))
+                                        },
+                                        onAddStockWithImei = { imei ->
+                                            navController.navigate(AppRoute.StockInventory(initialImei = imei))
+                                        },
+                                        onAddBatchStockWithImeis = { codes ->
+                                            navController.navigate(
+                                                AppRoute.BulkStockAdd(initialImeisJoined = codes.joinToString("|"))
                                             )
-                                            navController.popBackStack()
-                                        }
-                                    },
-                                    onSaveScanRecord = { record -> vm.saveScanRecord(record) },
-                                    onOpenHistory = { navController.navigate(AppRoute.ScanHistory(initialTab = 0)) },
-                                    onAddDailySaleWithImei = { imei ->
-                                        navController.navigate(AppRoute.AddEditSale(initialImei = imei))
-                                    },
-                                    onAddInstallmentWithImei = { imei ->
-                                        navController.navigate(AppRoute.AddEditInstallmentSale(initialImei = imei))
-                                    },
-                                    onAddStockWithImei = { imei ->
-                                        navController.navigate(AppRoute.StockInventory(initialImei = imei))
-                                    },
-                                    onAddBatchStockWithImeis = { codes ->
-                                        navController.navigate(
-                                            AppRoute.BulkStockAdd(initialImeisJoined = codes.joinToString("|"))
-                                        )
-                                    },
-                                    onAddBatchSaleWithImeis = { codes ->
-                                        navController.navigate(
-                                            AppRoute.MultiProductSale(initialImeisJoined = codes.joinToString("|"))
-                                        )
-                                    },
-                                    onOpenSearchWithQuery = { q ->
-                                        navController.navigate(AppRoute.GlobalSearch(initialQuery = q))
-                                    },
-                                    onOpenDuplicateSale = { saleId, isInstallment ->
-                                        if (isInstallment) {
-                                            navController.navigate(AppRoute.InstallmentDetail(saleId))
-                                        } else {
-                                            navController.navigate(AppRoute.AddEditSale(saleId = saleId))
-                                        }
-                                    },
-                                    onShowMessage = ::showMessage
-                                )
+                                        },
+                                        onAddBatchSaleWithImeis = { codes ->
+                                            navController.navigate(
+                                                AppRoute.MultiProductSale(initialImeisJoined = codes.joinToString("|"))
+                                            )
+                                        },
+                                        onOpenSearchWithQuery = { q ->
+                                            navController.navigate(AppRoute.GlobalSearch(initialQuery = q))
+                                        },
+                                        onOpenDuplicateSale = { saleId, isInstallment ->
+                                            if (isInstallment) {
+                                                navController.navigate(AppRoute.InstallmentDetail(saleId))
+                                            } else {
+                                                navController.navigate(AppRoute.AddEditSale(saleId = saleId))
+                                            }
+                                        },
+                                        onShowMessage = ::showMessage
+                                    )
+                                }
                             }
 
                             composable<AppRoute.ScanHistory> { entry ->
@@ -1469,8 +1534,10 @@ fun FirozaTrackerApp(vm: TrackerViewModel = viewModel()) {
                                         }
                                     },
                                     onExportCsv = {
-                                        vm.exportCustomersCsv { res ->
-                                            res.onFailure { showMessage("কাজটি হয়নি: ${it.message}") }
+                                        guardAction(AppPermission.MANAGE_CUSTOMERS) {
+                                            vm.exportCustomersCsv { res ->
+                                                res.onFailure { showMessage("কাজটি হয়নি: ${it.message}") }
+                                            }
                                         }
                                     },
                                     onShowMessage = ::showMessage
@@ -1746,44 +1813,53 @@ fun FirozaTrackerApp(vm: TrackerViewModel = viewModel()) {
                             }
 
                             composable<AppRoute.AdminDashboard> {
-                                AdminDashboardScreen(
-                                    state = state,
+                                PermissionGate(
+                                    allowed = state.hasPermission(AppPermission.ADMIN_DASHBOARD),
+                                    screenTitle = strings.adminDashboardTitle,
+                                    requiredPermission = AppPermission.ADMIN_DASHBOARD,
+                                    activeRole = state.appPrefs.activeRole,
                                     onBack = { navController.popBackStack() },
-                                    onSyncNow = {
-                                        vm.syncNowWithSupabase { res ->
-                                            res.onSuccess { showMessage("মাল্টি-ডিভাইস সিংক সম্পন্ন") }
-                                                .onFailure { showMessage("সিংক ব্যর্থ: ${it.message}") }
-                                        }
-                                    },
-                                    onPushAllToCloud = {
-                                        vm.pushAllLocalToCloudAndSync { res ->
-                                            res.onSuccess { showMessage("সব লোকাল রেকর্ড ক্লাউডে সিংক হয়েছে") }
-                                                .onFailure { showMessage("পুশ ব্যর্থ: ${it.message}") }
-                                        }
-                                    },
-                                    onOpenCloudSyncSetup = { navController.navigate(AppRoute.CloudSyncRoles) },
-                                    onOpenStaffShop = { navController.navigate(AppRoute.StaffShop) },
-                                    onOpenProfitLoss = { navController.navigate(AppRoute.ProfitLoss(initialTab = 0)) },
-                                    onOpenAuditLog = { navController.navigate(AppRoute.AuditLog) },
-                                    onOpenAnalytics = { navController.navigate(AppRoute.Analytics) },
-                                    onOpenBackupManager = { navController.navigate(AppRoute.BackupManager) },
-                                    onOpenUserDashboard = { navController.navigate(AppRoute.UserDashboard) },
-                                    onSaveLocalStaffAccess = { member -> vm.saveStaffMember(member) },
-                                    onUpdateCloudMemberAccess = { targetUserId, role, permissions, assignedBrandId, branchOrShop, isActive ->
-                                        vm.adminUpdateCloudMemberAccess(
-                                            targetUserId = targetUserId,
-                                            role = role,
-                                            permissions = permissions,
-                                            assignedBrandId = assignedBrandId,
-                                            branchOrShop = branchOrShop,
-                                            isActive = isActive
-                                        ) { res ->
-                                            res.onSuccess { showMessage("মেম্বার রোল ও অ্যাক্সেস আপডেট হয়েছে") }
-                                                .onFailure { showMessage("আপডেট ব্যর্থ: ${it.message}") }
-                                        }
-                                    },
-                                    onShowMessage = ::showMessage
-                                )
+                                    onOpenUserDashboard = { navController.navigate(AppRoute.UserDashboard) }
+                                ) {
+                                    AdminDashboardScreen(
+                                        state = state,
+                                        onBack = { navController.popBackStack() },
+                                        onSyncNow = {
+                                            vm.syncNowWithSupabase { res ->
+                                                res.onSuccess { showMessage("মাল্টি-ডিভাইস সিংক সম্পন্ন") }
+                                                    .onFailure { showMessage("সিংক ব্যর্থ: ${it.message}") }
+                                            }
+                                        },
+                                        onPushAllToCloud = {
+                                            vm.pushAllLocalToCloudAndSync { res ->
+                                                res.onSuccess { showMessage("সব লোকাল রেকর্ড ক্লাউডে সিংক হয়েছে") }
+                                                    .onFailure { showMessage("পুশ ব্যর্থ: ${it.message}") }
+                                            }
+                                        },
+                                        onOpenCloudSyncSetup = { navController.navigate(AppRoute.CloudSyncRoles) },
+                                        onOpenStaffShop = { navController.navigate(AppRoute.StaffShop) },
+                                        onOpenProfitLoss = { navController.navigate(AppRoute.ProfitLoss(initialTab = 0)) },
+                                        onOpenAuditLog = { navController.navigate(AppRoute.AuditLog) },
+                                        onOpenAnalytics = { navController.navigate(AppRoute.Analytics) },
+                                        onOpenBackupManager = { navController.navigate(AppRoute.BackupManager) },
+                                        onOpenUserDashboard = { navController.navigate(AppRoute.UserDashboard) },
+                                        onSaveLocalStaffAccess = { member -> vm.saveStaffMember(member) },
+                                        onUpdateCloudMemberAccess = { targetUserId, role, permissions, assignedBrandId, branchOrShop, isActive ->
+                                            vm.adminUpdateCloudMemberAccess(
+                                                targetUserId = targetUserId,
+                                                role = role,
+                                                permissions = permissions,
+                                                assignedBrandId = assignedBrandId,
+                                                branchOrShop = branchOrShop,
+                                                isActive = isActive
+                                            ) { res ->
+                                                res.onSuccess { showMessage("মেম্বার রোল ও অ্যাক্সেস আপডেট হয়েছে") }
+                                                    .onFailure { showMessage("আপডেট ব্যর্থ: ${it.message}") }
+                                            }
+                                        },
+                                        onShowMessage = ::showMessage
+                                    )
+                                }
                             }
 
                             composable<AppRoute.UserDashboard> {
@@ -1811,6 +1887,7 @@ fun FirozaTrackerApp(vm: TrackerViewModel = viewModel()) {
                                     onShowMessage = ::showMessage
                                 )
                             }
+                        }
                         }
                     }
                 }

@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.core.constants.brandById
 import com.example.core.constants.kBrands
+import com.example.core.security.AppPermission
 import com.example.core.utils.Fmt
 import com.example.ui.components.BrandLogo
 import com.example.ui.components.DailySaleCard
@@ -69,6 +70,7 @@ fun GlobalSearchScreen(
     onOpenIncentives: () -> Unit,
     onOpenClaims: () -> Unit
 ) {
+    val canViewPnl = state.hasPermission(AppPermission.VIEW_PROFIT_LOSS)
     var query by remember(initialQuery) { mutableStateOf(initialQuery.orEmpty()) }
     LaunchedEffect(scannedQuery) {
         if (!scannedQuery.isNullOrBlank()) {
@@ -117,8 +119,8 @@ fun GlobalSearchScreen(
                 brandById(it.brandId).name.lowercase().contains(needle)
         }
     }
-    val matchedLiftings = remember(needle, state.liftingBatches) {
-        if (needle.isEmpty()) emptyList()
+    val matchedLiftings = remember(needle, state.liftingBatches, canViewPnl) {
+        if (!canViewPnl || needle.isEmpty()) emptyList()
         else state.liftingBatches.filter {
             it.title.lowercase().contains(needle) ||
                 it.modelName.lowercase().contains(needle) ||
@@ -126,8 +128,8 @@ fun GlobalSearchScreen(
                 brandById(it.brandId).name.lowercase().contains(needle)
         }
     }
-    val matchedOfferActions = remember(needle, state.offerActions) {
-        if (needle.isEmpty()) emptyList()
+    val matchedOfferActions = remember(needle, state.offerActions, canViewPnl) {
+        if (!canViewPnl || needle.isEmpty()) emptyList()
         else state.offerActions.filter {
             it.title.lowercase().contains(needle) ||
                 it.periodLabel.lowercase().contains(needle) ||

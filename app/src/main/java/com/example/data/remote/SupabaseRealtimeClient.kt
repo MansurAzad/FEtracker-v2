@@ -42,6 +42,7 @@ class SupabaseRealtimeClient(
     private var activeWebSocket: WebSocket? = null
     private var heartbeatJob: Job? = null
     private var activeShopId: String = ""
+    private var activeAccessToken: String = ""
 
     private val _connected = MutableStateFlow(false)
     val connected: StateFlow<Boolean> = _connected.asStateFlow()
@@ -59,11 +60,17 @@ class SupabaseRealtimeClient(
             disconnect()
             return
         }
-        if (activeWebSocket != null && activeShopId == shopId && _connected.value) {
+        if (
+            activeWebSocket != null &&
+            activeShopId == shopId &&
+            activeAccessToken == accessToken &&
+            _connected.value
+        ) {
             return
         }
         disconnect()
         activeShopId = shopId
+        activeAccessToken = accessToken
 
         val parsed = baseUrl.toHttpUrlOrNull() ?: return
         val wsScheme = if (parsed.isHttps) "wss" else "ws"
@@ -89,10 +96,23 @@ class SupabaseRealtimeClient(
                     put("payload", buildJsonObject {
                         put("config", buildJsonObject {
                             put("postgres_changes", buildJsonArray {
+                                val shopScopedTables = SupabaseTables.ORDERED_SYNC_TABLES + listOf(
+                                    SupabaseTables.USER_PROFILES,
+                                    SupabaseTables.SYNC_TOMBSTONES
+                                )
+                                shopScopedTables.forEach { tableName ->
+                                    add(buildJsonObject {
+                                        put("event", "*")
+                                        put("schema", "public")
+                                        put("table", tableName)
+                                        put("filter", "shop_id=eq.$shopId")
+                                    })
+                                }
                                 add(buildJsonObject {
                                     put("event", "*")
                                     put("schema", "public")
-                                    put("filter", "shop_id=eq.$shopId")
+                                    put("table", SupabaseTables.SHOPS)
+                                    put("filter", "id=eq.$shopId")
                                 })
                             })
                         })
@@ -153,6 +173,7 @@ class SupabaseRealtimeClient(
         activeWebSocket?.close(1000, "disconnect")
         activeWebSocket = null
         activeShopId = ""
+        activeAccessToken = ""
         _connected.value = false
     }
 }

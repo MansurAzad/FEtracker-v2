@@ -663,8 +663,7 @@ fun CloudSyncRolesScreen(
             }
 
             item {
-                val isCloudNonOwner = state.cloudSession.hasWorkspace &&
-                    state.cloudSession.role != UserRole.OWNER
+                val isCloudNonAdmin = state.cloudSession.hasWorkspace && !state.isAdmin
                 FirozaCard {
                     Column(
                         modifier = Modifier
@@ -683,6 +682,13 @@ fun CloudSyncRolesScreen(
                             fontWeight = FontWeight.SemiBold,
                             color = AppColors.PrimaryDark
                         )
+                        if (isCloudNonAdmin) {
+                            Text(
+                                text = "ক্লাউড ওয়ার্কস্পেসে শুধুমাত্র অ্যাডমিন (Owner) রোল পরিবর্তন করতে পারবেন।",
+                                fontSize = 12.sp,
+                                color = AppColors.TextSecondary
+                            )
+                        }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -690,12 +696,11 @@ fun CloudSyncRolesScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             UserRole.entries.forEach { role ->
-                                val blockedEscalation = isCloudNonOwner && role == UserRole.OWNER
                                 FilterChip(
                                     selected = state.appPrefs.activeRole == role,
-                                    enabled = !blockedEscalation,
+                                    enabled = !isCloudNonAdmin,
                                     onClick = {
-                                        if (blockedEscalation) {
+                                        if (isCloudNonAdmin) {
                                             onShowMessage("ক্লাউড ওয়ার্কস্পেসে শুধু Owner রোল পরিবর্তন করতে পারবেন")
                                         } else {
                                             val defaultName = when (role) {

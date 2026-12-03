@@ -84,6 +84,7 @@ import com.example.R
 import com.example.core.constants.brandById
 import com.example.core.constants.kBrands
 import com.example.core.scanner.BarcodeValidator
+import com.example.core.security.AppPermission
 import com.example.core.utils.Fmt
 import com.example.core.utils.IdGenerator
 import com.example.core.utils.ReceiptGenerator
@@ -130,6 +131,7 @@ fun MultiProductSaleScreen(
     onShowMessage: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
+    val canViewPnl = state.hasPermission(AppPermission.VIEW_PROFIT_LOSS)
 
     fun makeLineFromCode(rawCode: String): MultiSaleCartLine {
         val clean = rawCode.trim()
@@ -290,6 +292,7 @@ fun MultiProductSaleScreen(
             inStockItems = state.inStockItems,
             alreadySelectedIds = cartLines.mapNotNull { it.stockId }.toSet(),
             alreadySelectedImeis = cartLines.mapNotNull { it.imei.trim().takeIf(String::isNotEmpty)?.lowercase() }.toSet(),
+            canViewPnl = canViewPnl,
             onDismiss = { showStockPickerDialog = false },
             onAddSelected = { pickedItems ->
                 pickedItems.forEach { stock ->
@@ -422,7 +425,7 @@ fun MultiProductSaleScreen(
                                 color = AppColors.TextSecondary,
                                 fontWeight = FontWeight.SemiBold
                             )
-                            if (hasCostForAny && grandTotal > 0.0) {
+                            if (canViewPnl && hasCostForAny && grandTotal > 0.0) {
                                 val pos = grandProfitPreview >= 0.0
                                 Text(
                                     text = "লাভ/ক্ষতি: ${if (pos) "+" else "-"}${Fmt.taka(abs(grandProfitPreview))}",
@@ -712,12 +715,14 @@ fun MultiProductSaleScreen(
                                         }
                                     }
                                     if (lineTotal > 0.0) {
+                                        val profitSuffix = if (canViewPnl && lineProfit != null) {
+                                            " • ${if (lineProfit >= 0) "লাভ +${Fmt.taka(lineProfit)}" else "লস -${Fmt.taka(abs(lineProfit))}"}"
+                                        } else ""
                                         Text(
-                                            text = "মোট: ${Fmt.taka(lineTotal)}" +
-                                                (lineProfit?.let { " • ${if (it >= 0) "লাভ +${Fmt.taka(it)}" else "লস -${Fmt.taka(abs(it))}"}" } ?: ""),
+                                            text = "মোট: ${Fmt.taka(lineTotal)}$profitSuffix",
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = if (lineProfit != null && lineProfit < 0) AppColors.Danger else AppColors.PrimaryDark
+                                            color = if (canViewPnl && lineProfit != null && lineProfit < 0) AppColors.Danger else AppColors.PrimaryDark
                                         )
                                     }
                                 }
@@ -809,15 +814,17 @@ fun MultiProductSaleScreen(
                                         .weight(1.1f)
                                         .testTag("multi_sale_price_$index")
                                 )
-                                OutlinedTextField(
-                                    value = line.costPriceText,
-                                    onValueChange = { v -> cartLines[index] = line.copy(costPriceText = v) },
-                                    label = { Text("কেনা দাম") },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    singleLine = true,
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier.weight(1f)
-                                )
+                                if (canViewPnl) {
+                                    OutlinedTextField(
+                                        value = line.costPriceText,
+                                        onValueChange = { v -> cartLines[index] = line.copy(costPriceText = v) },
+                                        label = { Text("কেনা দাম") },
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
                             }
 
                             if (err != null) {
@@ -983,6 +990,7 @@ private fun StockPickerDialog(
     inStockItems: List<StockItem>,
     alreadySelectedIds: Set<String>,
     alreadySelectedImeis: Set<String>,
+    canViewPnl: Boolean = true,
     onDismiss: () -> Unit,
     onAddSelected: (List<StockItem>) -> Unit
 ) {
@@ -1069,7 +1077,7 @@ private fun StockPickerDialog(
                                                 color = AppColors.PrimaryDark
                                             )
                                         }
-                                        if (item.buyPrice > 0.0) {
+                                        if (canViewPnl && item.buyPrice > 0.0) {
                                             Text(
                                                 text = "কেনা: ${Fmt.taka(item.buyPrice)}",
                                                 fontSize = 11.5.sp,

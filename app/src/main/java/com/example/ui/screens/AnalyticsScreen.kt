@@ -46,6 +46,7 @@ import com.example.R
 import com.example.core.constants.brandById
 import com.example.core.constants.kBrands
 import com.example.core.constants.partnerNameFor
+import com.example.core.security.AppPermission
 import com.example.core.utils.Fmt
 import com.example.ui.components.EmptyState
 import com.example.ui.components.FirozaCard
@@ -61,13 +62,17 @@ fun AnalyticsScreen(
     state: TrackerUiState,
     onBack: () -> Unit
 ) {
+    val canViewPnl = state.hasPermission(AppPermission.VIEW_PROFIT_LOSS)
     val pnl = state.pnlSummary
     val brandSummaries = state.brandPnLSummaries
-    val maxBrandRev = remember(brandSummaries) {
-        brandSummaries.maxOfOrNull { max(it.revenue, max(it.netProfit, 0.0)) }?.toFloat()?.coerceAtLeast(1f) ?: 1f
+    val maxBrandRev = remember(brandSummaries, canViewPnl) {
+        brandSummaries.maxOfOrNull {
+            if (canViewPnl) max(it.revenue, max(it.netProfit, 0.0)) else it.revenue
+        }?.toFloat()?.coerceAtLeast(1f) ?: 1f
     }
-    val topModels = remember(state.productModelPnLs) {
-        state.productModelPnLs.sortedByDescending { it.netProfit }.take(6)
+    val topModels = remember(state.productModelPnLs, canViewPnl) {
+        if (canViewPnl) state.productModelPnLs.sortedByDescending { it.netProfit }.take(6)
+        else state.productModelPnLs.sortedByDescending { it.totalRevenue }.take(6)
     }
     val partnerSpeed = remember(state.installmentSales) {
         state.partnerIdsWithSales.mapNotNull { id ->
@@ -113,13 +118,24 @@ fun AnalyticsScreen(
         ) {
             item {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    StatCard(
-                        title = "নিট মুনাফা মার্জিন",
-                        value = Fmt.percent(pnl.totalProfitMarginPercent),
-                        icon = Icons.Outlined.TrendingUp,
-                        color = if (pnl.totalNetProfit >= 0) AppColors.Success else AppColors.Danger,
-                        modifier = Modifier.weight(1f)
-                    )
+                    if (canViewPnl) {
+                        StatCard(
+                            title = "নিট মুনাফা মার্জিন",
+                            value = Fmt.percent(pnl.totalProfitMarginPercent),
+                            icon = Icons.Outlined.TrendingUp,
+                            color = if (pnl.totalNetProfit >= 0) AppColors.Success else AppColors.Danger,
+                            modifier = Modifier.weight(1f)
+                        )
+                    } else {
+                        val totalUnits = state.dailySales.sumOf { it.quantity } + state.installmentSales.size
+                        StatCard(
+                            title = "মোট পিস বিক্রি",
+                            value = "${Fmt.qty(totalUnits)} পিস",
+                            icon = Icons.Outlined.TrendingUp,
+                            color = AppColors.Success,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                     StatCard(
                         title = "মোট বিক্রি (নগদ+EMI)",
                         value = Fmt.taka(cashSaleTotal + state.installmentSales.sumOf { it.totalPrice }),
@@ -132,7 +148,7 @@ fun AnalyticsScreen(
 
             item {
                 Text(
-                    text = "ব্র্যান্ডভিত্তিক আয় বনাম নিট লাভ",
+                    text = if (canViewPnl) "ব্র্যান্ডভিত্তিক আয় বনাম নিট লাভ" else "ব্র্যান্ডভিত্তিক মোট বিক্রি আয়",
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 15.sp,
                     color = AppColors.TextPrimary
@@ -147,7 +163,7 @@ fun AnalyticsScreen(
                         ) {
                             val groupCount = kBrands.size
                             val groupWidth = size.width / groupCount
-                            val barW = (groupWidth * 0.28f).coerceAtMost(26f)
+                            val barW = (groupWidth * if (canViewPnl) 0.28f else 0.42f).coerceAtMost(32f)
                             kBrands.forEachIndexed { idx, brand ->
                                 val s = brandSummaries.firstOrNull { it.brandId == brand.id }
                                 val rev = (s?.revenue ?: 0.0).toFloat().coerceAtLeast(0f)
@@ -155,18 +171,27 @@ fun AnalyticsScreen(
                                 val revH = (rev / maxBrandRev) * size.height
                                 val netH = (net / maxBrandRev) * size.height
                                 val cx = groupWidth * idx + groupWidth / 2f
-                                drawRoundRect(
-                                    color = brand.color.copy(alpha = 0.45f),
-                                    topLeft = Offset(cx - barW - 2f, size.height - revH),
-                                    size = Size(barW, revH.coerceAtLeast(3f)),
-                                    cornerRadius = CornerRadius(6f, 6f)
-                                )
-                                drawRoundRect(
-                                    color = brand.color,
-                                    topLeft = Offset(cx + 2f, size.height - netH),
-                                    size = Size(barW, netH.coerceAtLeast(3f)),
-                                    cornerRadius = CornerRadius(6f, 6f)
-                                )
+                                if (canViewPnl) {
+                                    drawRoundRect(
+                                        color = brand.color.copy(alpha = 0.45f),
+                                        topLeft = Offset(cx - barW - 2f, size.height - revH),
+                                        size = Size(barW, revH.coerceAtLeast(3f)),
+                                        cornerRadius = CornerRadius(6f, 6f)
+                                    )
+                                    drawRoundRect(
+                                        color = brand.color,
+                                        topLeft = Offset(cx + 2f, size.height - netH),
+                                        size = Size(barW, netH.coerceAtLeast(3f)),
+                                        cornerRadius = CornerRadius(6f, 6f)
+                                    )
+                                } else {
+                                    drawRoundRect(
+                                        color = brand.color,
+                                        topLeft = Offset(cx - barW / 2f, size.height - revH),
+                                        size = Size(barW, revH.coerceAtLeast(3f)),
+                                        cornerRadius = CornerRadius(6f, 6f)
+                                    )
+                                }
                             }
                         }
                         Spacer(modifier = Modifier.height(6.dp))
@@ -184,7 +209,11 @@ fun AnalyticsScreen(
                             }
                         }
                         Spacer(modifier = Modifier.height(6.dp))
-                        Text("হালকা বার = মোট বিক্রি আয় • গাঢ় বার = নিট মুনাফা", fontSize = 11.5.sp, color = AppColors.TextSecondary)
+                        Text(
+                            text = if (canViewPnl) "হালকা বার = মোট বিক্রি আয় • গাঢ় বার = নিট মুনাফা" else "বার = ব্র্যান্ডভিত্তিক মোট বিক্রি আয়",
+                            fontSize = 11.5.sp,
+                            color = AppColors.TextSecondary
+                        )
                     }
                 }
             }
@@ -243,7 +272,7 @@ fun AnalyticsScreen(
 
             item {
                 Text(
-                    text = "সবচেয়ে লাভজনক মডেল",
+                    text = if (canViewPnl) "সবচেয়ে লাভজনক মডেল" else "সর্বাধিক বিক্রিত মডেল",
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 15.sp,
                     color = AppColors.TextPrimary
@@ -254,7 +283,7 @@ fun AnalyticsScreen(
                     EmptyState(
                         icon = Icons.Outlined.Analytics,
                         title = "মডেল-ভিত্তিক ডেটা নেই",
-                        subtitle = "কেনা দামসহ বিক্রি যোগ করলে সেরা লাভজনক মডেলগুলো এখানে দেখাবে।"
+                        subtitle = if (canViewPnl) "কেনা দামসহ বিক্রি যোগ করলে সেরা লাভজনক মডেলগুলো এখানে দেখাবে।" else "বিক্রি যোগ করলে সেরা বিক্রিত মডেলগুলো এখানে দেখাবে।"
                     )
                 }
             } else {
@@ -271,11 +300,19 @@ fun AnalyticsScreen(
                                 Text(m.modelName, fontWeight = FontWeight.Bold, fontSize = 14.5.sp, color = AppColors.TextPrimary)
                                 Text("${brandById(m.brandId).name} • ${m.totalQty} পিস • বিক্রি ${Fmt.taka(m.totalRevenue)}", fontSize = 12.sp, color = AppColors.TextSecondary)
                             }
-                            Text(
-                                text = "${if (m.netProfit >= 0) "+" else ""}${Fmt.taka(m.netProfit)}",
-                                fontWeight = FontWeight.ExtraBold,
-                                color = if (m.netProfit >= 0) AppColors.Success else AppColors.Danger
-                            )
+                            if (canViewPnl) {
+                                Text(
+                                    text = "${if (m.netProfit >= 0) "+" else ""}${Fmt.taka(m.netProfit)}",
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = if (m.netProfit >= 0) AppColors.Success else AppColors.Danger
+                                )
+                            } else {
+                                Text(
+                                    text = Fmt.taka(m.totalRevenue),
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = AppColors.PrimaryDark
+                                )
+                            }
                         }
                     }
                 }

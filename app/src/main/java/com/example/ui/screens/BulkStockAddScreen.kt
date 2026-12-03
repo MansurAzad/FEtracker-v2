@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.core.constants.brandById
 import com.example.core.constants.kBrands
+import com.example.core.security.AppPermission
 import com.example.core.utils.Fmt
 import com.example.core.utils.IdGenerator
 import com.example.core.utils.ValidationUtils
@@ -101,6 +102,7 @@ fun BulkStockAddScreen(
     onBack: () -> Unit,
     onSaveStockBatch: (List<StockItem>) -> Unit
 ) {
+    val canViewPnl = state.hasPermission(AppPermission.VIEW_PROFIT_LOSS)
     var templateBrandId by remember(initialBrandId) { mutableStateOf(initialBrandId ?: "vivo") }
     var templateLiftingId by remember { mutableStateOf("") }
     var templateModel by remember { mutableStateOf("") }
@@ -306,12 +308,14 @@ fun BulkStockAddScreen(
                             fontSize = 13.5.sp,
                             color = AppColors.TextPrimary
                         )
-                        Text(
-                            text = "ক্রয়মূল্য: ${Fmt.taka(totalBuyValue)}",
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 14.5.sp,
-                            color = AppColors.PrimaryDark
-                        )
+                        if (canViewPnl) {
+                            Text(
+                                text = "ক্রয়মূল্য: ${Fmt.taka(totalBuyValue)}",
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 14.5.sp,
+                                color = AppColors.PrimaryDark
+                            )
+                        }
                     }
                     Button(
                         onClick = {
@@ -449,7 +453,11 @@ fun BulkStockAddScreen(
                                     )
                                     brandLiftings.forEach { batch ->
                                         DropdownMenuItem(
-                                            text = { Text("${batch.title} • ${Fmt.taka(batch.effectiveUnitCost)}") },
+                                            text = {
+                                                Text(
+                                                    if (canViewPnl) "${batch.title} • ${Fmt.taka(batch.effectiveUnitCost)}" else batch.title
+                                                )
+                                            },
                                             onClick = {
                                                 templateLiftingId = batch.id
                                                 if (templateModel.isBlank() && batch.modelName.isNotBlank()) {
@@ -489,17 +497,19 @@ fun BulkStockAddScreen(
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.weight(1f)
                             )
-                            OutlinedTextField(
-                                value = templateBuyPriceText,
-                                onValueChange = { templateBuyPriceText = it; formError = null },
-                                label = { Text("কেনা দাম (৳)") },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                singleLine = true,
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("bulk_stock_buy_price_input")
-                            )
+                            if (canViewPnl) {
+                                OutlinedTextField(
+                                    value = templateBuyPriceText,
+                                    onValueChange = { templateBuyPriceText = it; formError = null },
+                                    label = { Text("কেনা দাম (৳)") },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("bulk_stock_buy_price_input")
+                                )
+                            }
                         }
 
                         FilledTonalButton(
@@ -708,15 +718,17 @@ fun BulkStockAddScreen(
                                     shape = RoundedCornerShape(10.dp),
                                     modifier = Modifier.weight(1.3f)
                                 )
-                                OutlinedTextField(
-                                    value = row.buyPriceText,
-                                    onValueChange = { v -> draftRows[index] = row.copy(buyPriceText = v) },
-                                    label = { Text("কেনা (৳)") },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    singleLine = true,
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier.weight(0.9f)
-                                )
+                                if (canViewPnl) {
+                                    OutlinedTextField(
+                                        value = row.buyPriceText,
+                                        onValueChange = { v -> draftRows[index] = row.copy(buyPriceText = v) },
+                                        label = { Text("কেনা (৳)") },
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.weight(0.9f)
+                                    )
+                                }
                             }
 
                             OutlinedTextField(

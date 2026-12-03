@@ -689,6 +689,9 @@ class TrackerViewModel(application: Application) : AndroidViewModel(application)
                     nextMonthLabel = nextMonthLabel,
                     carryOverTargets = carryOverTargets
                 )
+                if (uiState.value.cloudSession.hasWorkspace) {
+                    repository.flushOutboxToSupabase()
+                }
             }
             res.onFailure { _errorEvents.tryEmit("মাস সংরক্ষণ ব্যর্থ হয়েছে: ${it.message}") }
             onDone(res)
@@ -715,6 +718,9 @@ class TrackerViewModel(application: Application) : AndroidViewModel(application)
             val res = runCatching {
                 repository.saveStockItemsBatch(items)
                 writeRollingSnapshot()
+                if (uiState.value.cloudSession.hasWorkspace) {
+                    repository.flushOutboxToSupabase()
+                }
                 items.size
             }
             res.onFailure { err ->
@@ -792,6 +798,9 @@ class TrackerViewModel(application: Application) : AndroidViewModel(application)
             val res = runCatching {
                 repository.saveDailySalesBatch(sales, syncTarget, stockIdHintsBySaleId)
                 writeRollingSnapshot()
+                if (uiState.value.cloudSession.hasWorkspace) {
+                    repository.flushOutboxToSupabase()
+                }
                 sales
             }
             res.onFailure { err ->
@@ -1459,6 +1468,10 @@ class TrackerViewModel(application: Application) : AndroidViewModel(application)
                     appPrefsToRestore = backup.appPreferences,
                     restoreMode = restoreMode
                 )
+                if (uiState.value.cloudSession.hasWorkspace) {
+                    repository.pushAllLocalDataToOutbox()
+                    repository.flushOutboxToSupabase()
+                }
             }
             busy.value = false
             onDone(res)

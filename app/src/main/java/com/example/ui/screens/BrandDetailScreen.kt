@@ -65,6 +65,7 @@ import com.example.R
 import com.example.core.constants.PartnerVerification
 import com.example.core.constants.brandById
 import com.example.core.constants.kFinancePartners
+import com.example.core.security.AppPermission
 import com.example.core.utils.Fmt
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.FilterChip
@@ -109,6 +110,8 @@ fun BrandDetailScreen(
     onCreateClaimFromRule: (IncentiveRule) -> Unit = {}
 ) {
     val brand = brandById(brandId)
+    val canViewPnl = state.hasPermission(AppPermission.VIEW_PROFIT_LOSS)
+    val canManageIncentives = state.hasPermission(AppPermission.MANAGE_CLAIMS_INCENTIVES)
     val target = state.targetForBrand(brand.id)
     val incentives = state.incentives.filter { it.brandId == brand.id }
     val claims = state.claimsForBrand(brand.id)
@@ -461,55 +464,57 @@ fun BrandDetailScreen(
                 }
             }
 
-            item {
-                val bPnL = state.brandPnL(brand.id)
-                val isPos = bPnL.netProfit >= 0.0
-                val pnlTint = if (isPos) AppColors.Success else AppColors.Danger
-                val pnlSoft = if (isPos) AppColors.SuccessSoft else AppColors.DangerSoft
-                FirozaCard(
-                    containerColor = pnlSoft,
-                    onClick = { onOpenBrandPnL(brand.id) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("brand_detail_pnl_card")
-                ) {
-                    Column(
+            if (canViewPnl) {
+                item {
+                    val bPnL = state.brandPnL(brand.id)
+                    val isPos = bPnL.netProfit >= 0.0
+                    val pnlTint = if (isPos) AppColors.Success else AppColors.Danger
+                    val pnlSoft = if (isPos) AppColors.SuccessSoft else AppColors.DangerSoft
+                    FirozaCard(
+                        containerColor = pnlSoft,
+                        onClick = { onOpenBrandPnL(brand.id) },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                            .testTag("brand_detail_pnl_card")
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Outlined.TrendingUp, contentDescription = null, tint = pnlTint, modifier = Modifier.size(22.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Outlined.TrendingUp, contentDescription = null, tint = pnlTint, modifier = Modifier.size(22.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "এই ব্র্যান্ডের লাভ-ক্ষতি ও অ্যাকশন",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.5.sp,
+                                    color = AppColors.TextPrimary,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = signedTakaStr(bPnL.netProfit),
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 16.sp,
+                                    color = pnlTint
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = pnlTint)
+                            }
+                            HorizontalDivider(color = pnlTint.copy(alpha = 0.2f))
                             Text(
-                                text = "এই ব্র্যান্ডের লাভ-ক্ষতি ও অ্যাকশন",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 14.5.sp,
-                                color = AppColors.TextPrimary,
-                                modifier = Modifier.weight(1f)
+                                text = "প্রোডাক্ট: ${signedTakaStr(bPnL.productProfit)} • লিফটিং: ${signedTakaStr(bPnL.liftingAdjustments)} • অ্যাকশন: ${signedTakaStr(bPnL.actionNet)}",
+                                fontSize = 12.sp,
+                                color = AppColors.TextPrimary
                             )
                             Text(
-                                text = signedTakaStr(bPnL.netProfit),
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 16.sp,
-                                color = pnlTint
+                                text = "অ্যাকশন অবস্থা: অর্জিত ${bPnL.achievedActionsCount} • চলমান ${bPnL.activeActionsCount} • মিসড ${bPnL.missedActionsCount}" +
+                                    if (bPnL.missingCostCount > 0) " • ${bPnL.missingCostCount} টি বিক্রিতে কেনা দাম বাকি" else "",
+                                fontSize = 11.5.sp,
+                                color = AppColors.TextSecondary
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = pnlTint)
                         }
-                        HorizontalDivider(color = pnlTint.copy(alpha = 0.2f))
-                        Text(
-                            text = "প্রোডাক্ট: ${signedTakaStr(bPnL.productProfit)} • লিফটিং: ${signedTakaStr(bPnL.liftingAdjustments)} • অ্যাকশন: ${signedTakaStr(bPnL.actionNet)}",
-                            fontSize = 12.sp,
-                            color = AppColors.TextPrimary
-                        )
-                        Text(
-                            text = "অ্যাকশন অবস্থা: অর্জিত ${bPnL.achievedActionsCount} • চলমান ${bPnL.activeActionsCount} • মিসড ${bPnL.missedActionsCount}" +
-                                if (bPnL.missingCostCount > 0) " • ${bPnL.missingCostCount} টি বিক্রিতে কেনা দাম বাকি" else "",
-                            fontSize = 11.5.sp,
-                            color = AppColors.TextSecondary
-                        )
                     }
                 }
             }
@@ -606,28 +611,30 @@ fun BrandDetailScreen(
                                     fontWeight = FontWeight.Bold,
                                     color = AppColors.TextPrimary
                                 )
-                                Row {
-                                    IconButton(
-                                        onClick = { onEditIncentive(rule.id) },
-                                        modifier = Modifier.size(34.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Edit,
-                                            contentDescription = "এডিট",
-                                            tint = AppColors.TextSecondary,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = { pendingDeleteIncentive = rule },
-                                        modifier = Modifier.size(34.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Delete,
-                                            contentDescription = stringResource(R.string.cd_delete),
-                                            tint = AppColors.Danger,
-                                            modifier = Modifier.size(18.dp)
-                                        )
+                                if (canManageIncentives) {
+                                    Row {
+                                        IconButton(
+                                            onClick = { onEditIncentive(rule.id) },
+                                            modifier = Modifier.size(34.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Edit,
+                                                contentDescription = "এডিট",
+                                                tint = AppColors.TextSecondary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = { pendingDeleteIncentive = rule },
+                                            modifier = Modifier.size(34.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Delete,
+                                                contentDescription = stringResource(R.string.cd_delete),
+                                                tint = AppColors.Danger,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }

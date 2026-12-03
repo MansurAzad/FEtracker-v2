@@ -124,6 +124,7 @@ class TrackerRepository(
     private val cloudIsActiveKey = booleanPreferencesKey("cloud_is_active")
     private val cloudDeviceTagKey = stringPreferencesKey("cloud_device_tag")
     private val cloudLastSyncMillisKey = longPreferencesKey("cloud_last_sync_millis")
+    private val shopProfileDirtyKey = booleanPreferencesKey("shop_profile_dirty")
 
     private val _syncStatus = MutableStateFlow(CloudSyncStatus.IDLE)
     private val _lastSyncError = MutableStateFlow<String?>(null)
@@ -681,12 +682,18 @@ class TrackerRepository(
             prefs[shopPhoneKey] = clean.shopPhone
             prefs[activeMonthKey] = clean.activeMonth
             prefs[cloudShopNameKey] = clean.shopName
+            prefs[shopProfileDirtyKey] = true
         }
         val (token, shopId, _) = getSessionMeta()
         if (isCloudConfigured && token.isNotBlank() && shopId.isNotBlank()) {
-            runCatching {
+            val pushed = runCatching {
                 withFreshAccessToken { freshToken ->
                     supabaseClient.updateShopInfo(freshToken, shopId, clean).getOrThrow()
+                }
+            }
+            if (pushed.isSuccess) {
+                context.settingsDataStore.edit { prefs ->
+                    prefs[shopProfileDirtyKey] = false
                 }
             }
         }
@@ -876,7 +883,11 @@ class TrackerRepository(
     }
 
     suspend fun clearAuditLogs() {
+        val ids = extDao.getAllAuditLogIdsOnce()
         extDao.clearAllAuditLogs()
+        ids.forEach { id ->
+            enqueueDelete(SupabaseTables.AUDIT_LOGS, id)
+        }
     }
 
     suspend fun updateAppPreferences(transform: (AppPreferences) -> AppPreferences) {
@@ -1050,6 +1061,7 @@ class TrackerRepository(
             prefs.remove(cloudRefreshTokenKey)
             prefs.remove(cloudUserIdKey)
             prefs.remove(cloudUserEmailKey)
+            prefs.remove(cloudUserFullNameKey)
             prefs.remove(cloudShopIdKey)
             prefs.remove(cloudShopNameKey)
             prefs.remove(cloudShopJoinCodeKey)
@@ -1057,7 +1069,15 @@ class TrackerRepository(
             prefs.remove(cloudPermsJsonKey)
             prefs.remove(cloudAssignedBrandKey)
             prefs.remove(cloudBranchKey)
+            prefs.remove(cloudIsActiveKey)
+            prefs.remove(cloudDeviceTagKey)
             prefs.remove(cloudLastSyncMillisKey)
+            prefs.remove(shopProfileDirtyKey)
+            prefs[activeUserIsActiveKey] = true
+            prefs[activeRoleKey] = UserRole.OWNER.name
+            prefs[activeStaffNameKey] = "মালিক"
+            prefs[activeStaffPermissionsJsonKey] = ""
+            prefs[activeAssignedBrandIdKey] = ""
         }
         _cloudTeamMembers.value = emptyList()
         _syncStatus.value = CloudSyncStatus.SIGNED_OUT
@@ -1126,52 +1146,93 @@ class TrackerRepository(
         }
     }
 
+    private fun tableSyncOrderIndex(tableName: String): Int {
+        val idx = SupabaseTables.ORDERED_SYNC_TABLES.indexOf(tableName)
+        return if (idx >= 0) idx else Int.MAX_VALUE
+    }
+
+    private suspend fun flushPendingOutboxInternal(
+        token: String,
+        shopId: String,
+        userId: String
+    ): Int {
+        val pending = extDao.getPendingOutbox()
+        if (pending.isEmpty()) return 0
+
+        var flushedCount = 0
+        val (deletes, upserts) = pending.partition { it.operation == "DELETE" }
+
+        // Delete child rows before parent rows (reverse dependency order)
+        deletes.sortedByDescending { tableSyncOrderIndex(it.tableName) }.forEach { item ->
+            val res = supabaseClient.deleteRowAndTombstone(
+                accessToken = token,
+                table = item.tableName,
+                shopId = shopId,
+                recordId = item.recordId,
+                userId = userId
+            )
+            if (res.isSuccess) {
+                extDao.deleteOutboxById(item.id)
+                flushedCount++
+            } else {
+                val err = res.exceptionOrNull()?.message.orEmpty()
+                extDao.markOutboxRetryError(item.id, err)
+                res.exceptionOrNull()?.let { throw it }
+            }
+        }
+
+        // Upsert parent rows before child rows in table batches of up to 100 rows
+        val groupedByTable = LinkedHashMap<String, MutableList<SyncOutboxEntity>>()
+        upserts.sortedBy { tableSyncOrderIndex(it.tableName) }.forEach { item ->
+            groupedByTable.getOrPut(item.tableName) { mutableListOf() }.add(item)
+        }
+        groupedByTable.forEach { (tableName, items) ->
+            items.chunked(100).forEach { chunk ->
+                val validItems = mutableListOf<Pair<SyncOutboxEntity, JsonObject>>()
+                chunk.forEach { item ->
+                    val obj = runCatching { json.parseToJsonElement(item.payloadJson) as? JsonObject }.getOrNull()
+                    if (obj == null) {
+                        extDao.deleteOutboxById(item.id)
+                    } else {
+                        validItems += item to SupabaseDtoMappers.withShopId(obj, shopId, userId)
+                    }
+                }
+                if (validItems.isNotEmpty()) {
+                    val res = supabaseClient.upsertRows(
+                        accessToken = token,
+                        table = tableName,
+                        rows = validItems.map { it.second }
+                    )
+                    if (res.isSuccess) {
+                        validItems.forEach { (item, _) ->
+                            extDao.deleteOutboxById(item.id)
+                            flushedCount++
+                        }
+                    } else {
+                        val err = res.exceptionOrNull()?.message.orEmpty()
+                        validItems.forEach { (item, _) ->
+                            extDao.markOutboxRetryError(item.id, err)
+                        }
+                        res.exceptionOrNull()?.let { throw it }
+                    }
+                }
+            }
+        }
+        return flushedCount
+    }
+
     suspend fun flushOutboxToSupabase(): Result<Int> = syncMutex.withLock {
         if (!isCloudConfigured) return Result.success(0)
         val (_, shopId, userId) = getSessionMeta()
         if (shopId.isBlank()) return Result.success(0)
 
-        var flushedCount = 0
-        val pending = extDao.getPendingOutbox()
-        if (pending.isEmpty()) return Result.success(0)
-
         return runCatching {
-            withFreshAccessToken { token ->
-                pending.forEach { item ->
-                    if (item.operation == "DELETE") {
-                        val res = supabaseClient.deleteRowAndTombstone(
-                            accessToken = token,
-                            table = item.tableName,
-                            shopId = shopId,
-                            recordId = item.recordId,
-                            userId = userId
-                        )
-                        if (res.isSuccess) {
-                            extDao.deleteOutboxById(item.id)
-                            flushedCount++
-                        } else {
-                            val err = res.exceptionOrNull()?.message.orEmpty()
-                            extDao.markOutboxRetryError(item.id, err)
-                            res.exceptionOrNull()?.let { throw it }
-                        }
-                    } else {
-                        val obj = json.parseToJsonElement(item.payloadJson) as? JsonObject
-                        if (obj == null) {
-                            extDao.deleteOutboxById(item.id)
-                        } else {
-                            val normalized = SupabaseDtoMappers.withShopId(obj, shopId, userId)
-                            val res = supabaseClient.upsertRows(token, item.tableName, listOf(normalized))
-                            if (res.isSuccess) {
-                                extDao.deleteOutboxById(item.id)
-                                flushedCount++
-                            } else {
-                                val err = res.exceptionOrNull()?.message.orEmpty()
-                                extDao.markOutboxRetryError(item.id, err)
-                                res.exceptionOrNull()?.let { throw it }
-                            }
-                        }
-                    }
-                }
+            val flushedCount = withFreshAccessToken { token ->
+                flushPendingOutboxInternal(token, shopId, userId)
+            }
+            if (_syncStatus.value == CloudSyncStatus.ERROR) {
+                _syncStatus.value = CloudSyncStatus.SYNCED
+                _lastSyncError.value = null
             }
             flushedCount
         }.onFailure { err ->
@@ -1200,19 +1261,22 @@ class TrackerRepository(
 
         return runCatching {
             withFreshAccessToken { token ->
-                // 1. Flush any pending offline mutations first
-                val pending = extDao.getPendingOutbox()
-                pending.forEach { item ->
-                    if (item.operation == "DELETE") {
-                        supabaseClient.deleteRowAndTombstone(token, item.tableName, shopId, item.recordId, userId).getOrThrow()
-                        extDao.deleteOutboxById(item.id)
-                    } else {
-                        val obj = json.parseToJsonElement(item.payloadJson) as? JsonObject
-                        if (obj != null) {
-                            val normalized = SupabaseDtoMappers.withShopId(obj, shopId, userId)
-                            supabaseClient.upsertRows(token, item.tableName, listOf(normalized)).getOrThrow()
-                        }
-                        extDao.deleteOutboxById(item.id)
+                // 1. Flush any pending offline mutations first (respecting FK dependency order)
+                flushPendingOutboxInternal(token, shopId, userId)
+
+                // 1b. Flush offline ShopProfile changes if dirty
+                val currentPrefs = context.settingsDataStore.data.first()
+                if (currentPrefs[shopProfileDirtyKey] == true) {
+                    val localShopProfile = shopProfile.first()
+                    val shopPush = supabaseClient.updateShopInfo(token, shopId, localShopProfile)
+                    val err = shopPush.exceptionOrNull()
+                    if (shopPush.isSuccess) {
+                        context.settingsDataStore.edit { it[shopProfileDirtyKey] = false }
+                    } else if (err is SupabaseHttpException && err.statusCode in listOf(401, 403)) {
+                        // Non-owner cannot overwrite shop info on server; drop dirty flag
+                        context.settingsDataStore.edit { it[shopProfileDirtyKey] = false }
+                    } else if (err != null) {
+                        throw err
                     }
                 }
 
@@ -1234,6 +1298,7 @@ class TrackerRepository(
                         prefs[activeMonthKey] = shopInfo.activeMonth
                         prefs[cloudShopNameKey] = shopInfo.name
                         prefs[cloudShopJoinCodeKey] = shopInfo.joinCode
+                        prefs[shopProfileDirtyKey] = false
                     }
                 }
 
@@ -1372,11 +1437,17 @@ class TrackerRepository(
                 SupabaseTables.LIFTING_BATCHES -> dao.deleteLiftingBatch(id)
                 SupabaseTables.OFFER_ACTIONS -> dao.deleteOfferAction(id)
                 SupabaseTables.SCAN_HISTORY -> dao.deleteScanHistory(id)
+                SupabaseTables.MONTHLY_TARGET_SNAPSHOTS -> dao.deleteMonthlySnapshotById(id)
+                SupabaseTables.BRAND_POLICY_NOTES -> {
+                    val brandId = id.substringAfter("__", id)
+                    dao.deletePolicyNoteByBrand(brandId)
+                }
                 SupabaseTables.CUSTOMER_PROFILES -> extDao.deleteCustomer(id)
                 SupabaseTables.STAFF_MEMBERS -> extDao.deleteStaffMember(id)
                 SupabaseTables.POLICY_DOCUMENTS -> extDao.deletePolicyDocument(id)
                 SupabaseTables.BANK_RECONCILIATIONS -> extDao.deleteBankReconciliation(id)
                 SupabaseTables.REMINDERS -> extDao.deleteReminder(id)
+                SupabaseTables.AUDIT_LOGS -> extDao.deleteAuditLogById(id)
                 SupabaseTables.CASH_BOOK_ENTRIES -> extDao.deleteCashBookEntry(id)
             }
         }
@@ -1395,6 +1466,7 @@ class TrackerRepository(
                     prefs[ownerNameKey] = shop.ownerName
                     prefs[shopPhoneKey] = shop.shopPhone
                     prefs[activeMonthKey] = shop.activeMonth
+                    prefs[shopProfileDirtyKey] = false
                 }
             }
             syncNowWithSupabase(forceReplaceFromCloud = false)

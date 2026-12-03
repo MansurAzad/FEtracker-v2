@@ -518,4 +518,22 @@ class TrackerCoreLogicTest {
             assertEquals(9, mappedTarget.achievedQty)
         }
     }
+
+    @Test
+    fun roleAccessControl_managerExcludesAdminAndStaffRoles_andOwnerHasAll() {
+        val managerDefaults = com.example.core.security.RoleAccessControl.defaultPermissionsFor(UserRole.MANAGER)
+        assertFalse(com.example.core.security.AppPermission.ADMIN_DASHBOARD in managerDefaults)
+        assertFalse(com.example.core.security.AppPermission.MANAGE_STAFF_ROLES in managerDefaults)
+        assertTrue(com.example.core.security.AppPermission.VIEW_PROFIT_LOSS in managerDefaults)
+        assertTrue(com.example.core.security.AppPermission.MANAGE_SALES in managerDefaults)
+
+        val staffDefaults = com.example.core.security.RoleAccessControl.defaultPermissionsFor(UserRole.STAFF)
+        assertFalse(com.example.core.security.AppPermission.VIEW_PROFIT_LOSS in staffDefaults)
+        assertFalse(com.example.core.security.AppPermission.MANAGE_BACKUP_SYNC in staffDefaults)
+        assertFalse(com.example.core.security.AppPermission.VIEW_AUDIT_LOG in staffDefaults)
+
+        val ownerDefaults = com.example.core.security.RoleAccessControl.defaultPermissionsFor(UserRole.OWNER)
+        assertEquals(com.example.core.security.AppPermission.entries.toSet(), ownerDefaults)
+    }
 }
+

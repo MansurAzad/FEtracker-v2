@@ -68,7 +68,7 @@ begin
   end if;
 
   if u_role = 'MANAGER' then
-    return perm_key <> 'MANAGE_STAFF_ROLES';
+    return perm_key not in ('MANAGE_STAFF_ROLES', 'ADMIN_DASHBOARD');
   elsif u_role = 'STAFF' then
     return perm_key in ('MANAGE_SALES', 'MANAGE_STOCK', 'MANAGE_CUSTOMERS', 'USE_SCANNER');
   elsif u_role = 'RETAILER' then
@@ -96,6 +96,10 @@ declare
   v_uid uuid := auth.uid();
   v_email text;
   v_existing_shop text;
+  v_existing_name text;
+  v_existing_code text;
+  v_existing_role text;
+  v_clean_shop_name text := coalesce(nullif(trim(p_shop_name), ''), 'Firoza Enterprise');
   v_shop_id text;
   v_join_code text;
 begin
@@ -105,21 +109,36 @@ begin
 
   select email into v_email from auth.users where id = v_uid;
 
-  select shop_id into v_existing_shop from public.user_profiles where id = v_uid;
+  select up.shop_id, s.name, s.join_code, up.role
+    into v_existing_shop, v_existing_name, v_existing_code, v_existing_role
+  from public.user_profiles up
+  left join public.shops s on s.id = up.shop_id
+  where up.id = v_uid;
+
   if v_existing_shop is not null then
-    return jsonb_build_object('shop_id', v_existing_shop, 'role', (select role from public.user_profiles where id = v_uid));
+    return jsonb_build_object(
+      'shop_id', v_existing_shop,
+      'shop_name', coalesce(v_existing_name, v_clean_shop_name),
+      'join_code', coalesce(v_existing_code, ''),
+      'role', coalesce(v_existing_role, 'OWNER')
+    );
   end if;
 
   v_shop_id := 'shop_' || substr(replace(gen_random_uuid()::text, '-', ''), 1, 12);
   v_join_code := upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 6));
 
   insert into public.shops(id, name, owner_name, shop_phone, active_month, join_code, owner_user_id)
-  values (v_shop_id, coalesce(nullif(trim(p_shop_name), ''), 'Firoza Enterprise'), coalesce(trim(p_owner_name), ''), coalesce(trim(p_phone), ''), coalesce(nullif(trim(p_active_month), ''), 'চলতি মাস'), v_join_code, v_uid);
+  values (v_shop_id, v_clean_shop_name, coalesce(trim(p_owner_name), ''), coalesce(trim(p_phone), ''), coalesce(nullif(trim(p_active_month), ''), 'চলতি মাস'), v_join_code, v_uid);
 
   insert into public.user_profiles(id, email, full_name, phone, shop_id, role, permissions, device_tag, is_active)
   values (v_uid, coalesce(v_email, ''), coalesce(nullif(trim(p_owner_name), ''), 'মালিক'), coalesce(trim(p_phone), ''), v_shop_id, 'OWNER', '{}'::jsonb, coalesce(trim(p_device_tag), ''), true);
 
-  return jsonb_build_object('shop_id', v_shop_id, 'join_code', v_join_code, 'role', 'OWNER');
+  return jsonb_build_object(
+    'shop_id', v_shop_id,
+    'shop_name', v_clean_shop_name,
+    'join_code', v_join_code,
+    'role', 'OWNER'
+  );
 end;
 $$;
 
@@ -424,7 +443,9 @@ create policy sync_tombstones_insert on public.sync_tombstones for insert
 do $$
 begin
   alter publication supabase_realtime add table
+    public.shops,
     public.brand_targets,
+    public.brand_policy_notes,
     public.daily_sales,
     public.installment_sales,
     public.settlement_receipts,
@@ -433,11 +454,14 @@ begin
     public.incentive_rules,
     public.lifting_batches,
     public.offer_actions,
+    public.scan_history,
+    public.monthly_target_snapshots,
     public.customer_profiles,
     public.staff_members,
     public.policy_documents,
     public.bank_reconciliations,
     public.reminders,
+    public.audit_logs,
     public.cash_book_entries,
     public.user_profiles,
     public.sync_tombstones;

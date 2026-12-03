@@ -459,6 +459,12 @@ interface TrackerDao {
         if (stockItems.isNotEmpty()) upsertStockItems(stockItems)
     }
 
+    @Query("DELETE FROM monthly_target_snapshots WHERE id = :id")
+    suspend fun deleteMonthlySnapshotById(id: String)
+
+    @Query("DELETE FROM brand_policy_notes WHERE brand_id = :brandId")
+    suspend fun deletePolicyNoteByBrand(brandId: String)
+
     @Transaction
     suspend fun mergeAll(
         targets: List<BrandTargetEntity>,

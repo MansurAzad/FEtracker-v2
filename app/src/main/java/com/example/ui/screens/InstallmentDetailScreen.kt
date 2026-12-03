@@ -63,6 +63,7 @@ import androidx.compose.material.icons.outlined.Receipt
 import com.example.core.constants.brandById
 import com.example.core.constants.partnerById
 import com.example.core.constants.partnerNameFor
+import com.example.core.security.AppPermission
 import com.example.core.utils.Fmt
 import com.example.core.utils.ReceiptGenerator
 import com.example.data.model.SettlementReceipt
@@ -86,6 +87,9 @@ fun InstallmentDetailScreen(
     onOpenPartners: () -> Unit
 ) {
     val sale = state.installmentSales.firstOrNull { it.id == saleId }
+    val canViewPnl = state.hasPermission(AppPermission.VIEW_PROFIT_LOSS)
+    val canEditDelete = state.hasPermission(AppPermission.EDIT_DELETE_SALES)
+    val canRecordReceipt = state.hasPermission(AppPermission.MANAGE_SALES)
     val context = LocalContext.current
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var pendingDeleteReceipt by remember { mutableStateOf<SettlementReceipt?>(null) }
@@ -266,25 +270,27 @@ fun InstallmentDetailScreen(
                             tint = AppColors.TextPrimary
                         )
                     }
-                    IconButton(
-                        onClick = { onEditSale(sale.id) },
-                        modifier = Modifier.testTag("edit_sale_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Edit,
-                            contentDescription = "বিক্রি এডিট করুন",
-                            tint = AppColors.TextPrimary
-                        )
-                    }
-                    IconButton(
-                        onClick = { showDeleteConfirm = true },
-                        modifier = Modifier.testTag("delete_sale_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Delete,
-                            contentDescription = "বিক্রিটি মুছুন",
-                            tint = AppColors.TextPrimary
-                        )
+                    if (canEditDelete) {
+                        IconButton(
+                            onClick = { onEditSale(sale.id) },
+                            modifier = Modifier.testTag("edit_sale_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Edit,
+                                contentDescription = "বিক্রি এডিট করুন",
+                                tint = AppColors.TextPrimary
+                            )
+                        }
+                        IconButton(
+                            onClick = { showDeleteConfirm = true },
+                            modifier = Modifier.testTag("delete_sale_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Delete,
+                                contentDescription = "বিক্রিটি মুছুন",
+                                tint = AppColors.TextPrimary
+                            )
+                        }
                     }
                 }
             )
@@ -429,80 +435,82 @@ fun InstallmentDetailScreen(
                 }
             }
 
-            item {
-                val linkedBatch = remember(sale.liftingId, state.liftingBatches) {
-                    if (sale.liftingId.isBlank()) null else state.liftingBatches.firstOrNull { it.id == sale.liftingId }
-                }
-                val effCost = if (sale.costPrice > 0.0) sale.costPrice else (linkedBatch?.effectiveUnitCost ?: 0.0)
-                val hasCost = effCost > 0.0
-                val totalCost = if (hasCost) effCost + sale.extraCost else 0.0
-                val netProfit = if (hasCost) sale.totalPrice - totalCost else 0.0
-                val realizedProfit = if (hasCost) sale.realizedCashIn - totalCost else 0.0
-                val isProfit = netProfit >= 0.0
-                FirozaCard(
-                    containerColor = when {
-                        !hasCost -> AppColors.Surface
-                        isProfit -> AppColors.SuccessSoft
-                        else -> AppColors.DangerSoft
+            if (canViewPnl) {
+                item {
+                    val linkedBatch = remember(sale.liftingId, state.liftingBatches) {
+                        if (sale.liftingId.isBlank()) null else state.liftingBatches.firstOrNull { it.id == sale.liftingId }
                     }
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    val effCost = if (sale.costPrice > 0.0) sale.costPrice else (linkedBatch?.effectiveUnitCost ?: 0.0)
+                    val hasCost = effCost > 0.0
+                    val totalCost = if (hasCost) effCost + sale.extraCost else 0.0
+                    val netProfit = if (hasCost) sale.totalPrice - totalCost else 0.0
+                    val realizedProfit = if (hasCost) sale.realizedCashIn - totalCost else 0.0
+                    val isProfit = netProfit >= 0.0
+                    FirozaCard(
+                        containerColor = when {
+                            !hasCost -> AppColors.Surface
+                            isProfit -> AppColors.SuccessSoft
+                            else -> AppColors.DangerSoft
+                        }
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Text(
-                                text = "লাভ-ক্ষতি বিশ্লেষণ (P&L)",
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 14.5.sp,
-                                color = AppColors.TextPrimary
-                            )
-                            if (hasCost) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 Text(
-                                    text = "${if (isProfit) "+" else "-"}${Fmt.taka(kotlin.math.abs(netProfit))}",
+                                    text = "লাভ-ক্ষতি বিশ্লেষণ (P&L)",
                                     fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 16.sp,
-                                    color = if (isProfit) AppColors.Success else AppColors.Danger
+                                    fontSize = 14.5.sp,
+                                    color = AppColors.TextPrimary
                                 )
-                            } else {
-                                TextButton(onClick = { onEditSale(sale.id) }) {
-                                    Text("কেনা দাম বসান", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                                if (hasCost) {
+                                    Text(
+                                        text = "${if (isProfit) "+" else "-"}${Fmt.taka(kotlin.math.abs(netProfit))}",
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 16.sp,
+                                        color = if (isProfit) AppColors.Success else AppColors.Danger
+                                    )
+                                } else if (canEditDelete) {
+                                    TextButton(onClick = { onEditSale(sale.id) }) {
+                                        Text("কেনা দাম বসান", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                                    }
                                 }
                             }
-                        }
-                        if (hasCost) {
-                            val margin = if (totalCost > 0.0) (netProfit / totalCost * 100.0) else 0.0
-                            DetailLine("ফোনের কেনা দাম", Fmt.taka(effCost))
-                            if (sale.extraCost > 0.0) {
-                                DetailLine("অতিরিক্ত খরচ / ফি", Fmt.taka(sale.extraCost))
+                            if (hasCost) {
+                                val margin = if (totalCost > 0.0) (netProfit / totalCost * 100.0) else 0.0
+                                DetailLine("ফোনের কেনা দাম", Fmt.taka(effCost))
+                                if (sale.extraCost > 0.0) {
+                                    DetailLine("অতিরিক্ত খরচ / ফি", Fmt.taka(sale.extraCost))
+                                }
+                                DetailLine("মোট খরচ", Fmt.taka(totalCost))
+                                DetailLine("মার্জিন", Fmt.percent(margin))
+                                DetailLine(
+                                    "এখন পর্যন্ত হাতে/ব্যাংকে (${Fmt.taka(sale.realizedCashIn)}) বনাম খরচ",
+                                    "${if (realizedProfit >= 0.0) "+" else "-"}${Fmt.taka(kotlin.math.abs(realizedProfit))}",
+                                    bold = true
+                                )
+                            } else {
+                                Text(
+                                    text = "কেনা দাম বসানো হলে এই বিক্রির লাভ-ক্ষতি ও মার্জিন % স্বয়ংক্রিয়ভাবে দেখা যাবে।",
+                                    fontSize = 12.5.sp,
+                                    color = AppColors.TextSecondary
+                                )
                             }
-                            DetailLine("মোট খরচ", Fmt.taka(totalCost))
-                            DetailLine("মার্জিন", Fmt.percent(margin))
-                            DetailLine(
-                                "এখন পর্যন্ত হাতে/ব্যাংকে (${Fmt.taka(sale.realizedCashIn)}) বনাম খরচ",
-                                "${if (realizedProfit >= 0.0) "+" else "-"}${Fmt.taka(kotlin.math.abs(realizedProfit))}",
-                                bold = true
-                            )
-                        } else {
-                            Text(
-                                text = "কেনা দাম বসানো হলে এই বিক্রির লাভ-ক্ষতি ও মার্জিন % স্বয়ংক্রিয়ভাবে দেখা যাবে।",
-                                fontSize = 12.5.sp,
-                                color = AppColors.TextSecondary
-                            )
-                        }
-                        if (linkedBatch != null) {
-                            Text(
-                                text = "লিংককৃত লিফটিং: ${linkedBatch.title}",
-                                fontSize = 12.sp,
-                                color = AppColors.PrimaryDark,
-                                fontWeight = FontWeight.SemiBold
-                            )
+                            if (linkedBatch != null) {
+                                Text(
+                                    text = "লিংককৃত লিফটিং: ${linkedBatch.title}",
+                                    fontSize = 12.sp,
+                                    color = AppColors.PrimaryDark,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
                     }
                 }
@@ -580,7 +588,7 @@ fun InstallmentDetailScreen(
                         color = AppColors.TextPrimary,
                         modifier = Modifier.weight(1f)
                     )
-                    if (!sale.isSettled) {
+                    if (!sale.isSettled && canRecordReceipt) {
                         Button(
                             onClick = { onRecordReceipt(sale.id) },
                             shape = RoundedCornerShape(14.dp),
@@ -648,15 +656,17 @@ fun InstallmentDetailScreen(
                                     fontSize = 13.sp
                                 )
                             }
-                            IconButton(
-                                onClick = { pendingDeleteReceipt = receipt },
-                                modifier = Modifier.testTag("delete_receipt_button_${receipt.id}")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Delete,
-                                    contentDescription = stringResource(R.string.cd_delete),
-                                    tint = AppColors.Danger
-                                )
+                            if (canEditDelete) {
+                                IconButton(
+                                    onClick = { pendingDeleteReceipt = receipt },
+                                    modifier = Modifier.testTag("delete_receipt_button_${receipt.id}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Delete,
+                                        contentDescription = stringResource(R.string.cd_delete),
+                                        tint = AppColors.Danger
+                                    )
+                                }
                             }
                         }
                     }

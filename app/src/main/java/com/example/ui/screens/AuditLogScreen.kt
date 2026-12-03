@@ -47,6 +47,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.core.security.AppPermission
 import com.example.core.utils.Fmt
 import com.example.data.model.AuditActionType
 import com.example.ui.components.EmptyState
@@ -118,7 +119,7 @@ fun AuditLogScreen(
                     IconButton(onClick = onExportCsv, modifier = Modifier.testTag("audit_export_csv_button")) {
                         Icon(Icons.Outlined.TableView, contentDescription = "CSV ডাউনলোড", tint = AppColors.PrimaryDark)
                     }
-                    if (state.auditLogs.isNotEmpty()) {
+                    if (state.auditLogs.isNotEmpty() && state.hasPermission(AppPermission.ADMIN_DASHBOARD)) {
                         IconButton(onClick = { showClearConfirm = true }, modifier = Modifier.testTag("audit_clear_button")) {
                             Icon(Icons.Outlined.DeleteSweep, contentDescription = "সব লগ পরিষ্কার", tint = AppColors.Danger)
                         }

@@ -705,4 +705,194 @@ class TrackerRepositoryRobolectricTest {
             server.shutdown()
         }
     }
+
+    @Test
+    fun syncOutbox_enforcesParentChildOrder_appliesExtendedTombstones_andResetsOnSignOut() = runTest {
+        val server = MockWebServer()
+        val requestLog = mutableListOf<String>()
+        var failShopPatch = false
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                val method = request.method.orEmpty()
+                requestLog.add("$method $path")
+                return when {
+                    path.startsWith("/auth/v1/token") -> MockResponse().setResponseCode(200).setBody(
+                        """{"access_token":"tok_order","refresh_token":"ref_order","user":{"id":"u_owner","email":"owner@shop.com","user_metadata":{"full_name":"Azad"}}}"""
+                    )
+                    path == "/auth/v1/logout" -> MockResponse().setResponseCode(204).setBody("")
+                    path == "/rest/v1/rpc/create_shop_and_claim_owner" -> MockResponse().setResponseCode(200).setBody(
+                        """{"shop_id":"shop_ord_1","shop_name":"Firoza Telecom","join_code":"ORD123","role":"OWNER"}"""
+                    )
+                    path.startsWith("/rest/v1/user_profiles") -> MockResponse().setResponseCode(200).setBody(
+                        """[{"id":"u_owner","shop_id":"shop_ord_1","full_name":"Azad","email":"owner@shop.com","phone":"01711","role":"OWNER","permissions":{},"assigned_brand_id":"","branch_or_shop":"Main","is_active":true,"device_tag":"Test"}]"""
+                    )
+                    method == "PATCH" && path.startsWith("/rest/v1/shops") -> {
+                        if (failShopPatch) MockResponse().setResponseCode(503).setBody("offline")
+                        else MockResponse().setResponseCode(204).setBody("")
+                    }
+                    path.startsWith("/rest/v1/shops") -> MockResponse().setResponseCode(200).setBody(
+                        """[{"id":"shop_ord_1","name":"Offline Updated Shop","owner_name":"Azad","shop_phone":"01799","active_month":"এপ্রিল ২০২৬","join_code":"ORD123"}]"""
+                    )
+                    method == "GET" && path.startsWith("/rest/v1/sync_tombstones") -> MockResponse().setResponseCode(200).setBody(
+                        """[{"id":"t1","shop_id":"shop_ord_1","table_name":"monthly_target_snapshots","record_id":"snap_del_1","deleted_at_millis":1700000000000},{"id":"t2","shop_id":"shop_ord_1","table_name":"brand_policy_notes","record_id":"shop_ord_1__vivo","deleted_at_millis":1700000000000}]"""
+                    )
+                    method == "DELETE" -> MockResponse().setResponseCode(204).setBody("")
+                    method == "POST" -> MockResponse().setResponseCode(201).setBody("")
+                    else -> MockResponse().setResponseCode(200).setBody("[]")
+                }
+            }
+        }
+        server.start()
+        try {
+            val client = SupabaseClient(
+                baseUrl = server.url("/").toString().trimEnd('/'),
+                anonKey = "test-anon"
+            )
+            val cloudRepo = TrackerRepository(
+                context = context,
+                db = db,
+                supabaseClient = client,
+                cloudConfiguredOverride = true
+            )
+            cloudRepo.ensureInitialTargets()
+            cloudRepo.signInWithSupabase("owner@shop.com", "pass1234").getOrThrow()
+            cloudRepo.createCloudShopWorkspace("Firoza Telecom", "Azad", "01711").getOrThrow()
+
+            // Seed local snapshot + brand policy note that cloud tombstones should delete
+            db.trackerDao().upsertMonthlyTargetSnapshots(
+                listOf(
+                    com.example.data.model.MonthlyTargetSnapshot(
+                        id = "snap_del_1",
+                        monthLabel = "মার্চ ২০২৬",
+                        brandId = "vivo",
+                        targetQty = 10,
+                        achievedQty = 8,
+                        targetAmount = 200000.0,
+                        achievedAmount = 160000.0,
+                        archivedAtMillis = 1_700_000_000_000L
+                    ).let {
+                        com.example.data.local.MonthlyTargetSnapshotEntity(
+                            id = it.id,
+                            monthLabel = it.monthLabel,
+                            brandId = it.brandId,
+                            targetQty = it.targetQty,
+                            achievedQty = it.achievedQty,
+                            targetAmount = it.targetAmount,
+                            achievedAmount = it.achievedAmount,
+                            archivedAtMillis = it.archivedAtMillis
+                        )
+                    }
+                )
+            )
+            cloudRepo.savePolicyNote(com.example.data.model.BrandPolicyNote("vivo", "Old note"))
+
+            // Offline ShopProfile edit fails PATCH initially -> leaves dirty flag true
+            failShopPatch = true
+            cloudRepo.saveShopProfile(
+                com.example.data.model.ShopProfile(
+                    shopName = "Offline Updated Shop",
+                    ownerName = "Azad",
+                    shopPhone = "01799",
+                    activeMonth = "এপ্রিল ২০২৬"
+                )
+            )
+            failShopPatch = false
+
+            // Seed an installment sale + receipt, then create another out-of-order outbox pair
+            val emiDelete = InstallmentSale(
+                id = "emi_del_1",
+                brandId = "oppo",
+                partnerId = "palm_pay",
+                customerName = "Karim",
+                model = "Reno 12",
+                saleDateMillis = 1_700_000_000_000L,
+                cashPrice = 34000.0,
+                downPayment = 10000.0,
+                receipts = listOf(
+                    com.example.data.model.SettlementReceipt(
+                        id = "rec_del_1",
+                        amount = 5000.0,
+                        dateMillis = 1_700_010_000_000L
+                    )
+                )
+            )
+            cloudRepo.saveInstallmentSale(emiDelete, syncTarget = false)
+            cloudRepo.removeInstallmentSale("emi_del_1")
+
+            // Out-of-order upserts: enqueue child receipt BEFORE parent installment sale
+            db.extendedDao().clearSyncOutbox()
+            db.extendedDao().upsertOutboxItem(
+                com.example.data.local.SyncOutboxEntity(
+                    id = "out_child_rec",
+                    tableName = SupabaseTables.SETTLEMENT_RECEIPTS,
+                    recordId = "rec_ord_1",
+                    operation = "UPSERT",
+                    payloadJson = """{"id":"rec_ord_1","sale_id":"emi_ord_1","amount":5000.0,"date":"2026-03-01"}""",
+                    createdAtMillis = 1L
+                )
+            )
+            db.extendedDao().upsertOutboxItem(
+                com.example.data.local.SyncOutboxEntity(
+                    id = "out_parent_emi",
+                    tableName = SupabaseTables.INSTALLMENT_SALES,
+                    recordId = "emi_ord_1",
+                    operation = "UPSERT",
+                    payloadJson = """{"id":"emi_ord_1","brand_id":"vivo","customer_name":"Test","model":"V40"}""",
+                    createdAtMillis = 2L
+                )
+            )
+            db.extendedDao().upsertOutboxItem(
+                com.example.data.local.SyncOutboxEntity(
+                    id = "out_del_parent",
+                    tableName = SupabaseTables.INSTALLMENT_SALES,
+                    recordId = "emi_del_x",
+                    operation = "DELETE",
+                    payloadJson = "",
+                    createdAtMillis = 3L
+                )
+            )
+            db.extendedDao().upsertOutboxItem(
+                com.example.data.local.SyncOutboxEntity(
+                    id = "out_del_child",
+                    tableName = SupabaseTables.SETTLEMENT_RECEIPTS,
+                    recordId = "rec_del_x",
+                    operation = "DELETE",
+                    payloadJson = "",
+                    createdAtMillis = 4L
+                )
+            )
+
+            requestLog.clear()
+            cloudRepo.syncNowWithSupabase().getOrThrow()
+
+            val deleteChildIdx = requestLog.indexOfFirst { it.startsWith("DELETE /rest/v1/settlement_receipts") }
+            val deleteParentIdx = requestLog.indexOfFirst { it.startsWith("DELETE /rest/v1/installment_sales") }
+            assertTrue(deleteChildIdx in 0 until deleteParentIdx)
+
+            val upsertParentIdx = requestLog.indexOfFirst { it.startsWith("POST /rest/v1/installment_sales") }
+            val upsertChildIdx = requestLog.indexOfFirst { it.startsWith("POST /rest/v1/settlement_receipts") }
+            assertTrue(upsertParentIdx in 0 until upsertChildIdx)
+
+            val patchShopIdx = requestLog.indexOfFirst { it.startsWith("PATCH /rest/v1/shops") }
+            val getShopIdx = requestLog.indexOfFirst { it.startsWith("GET /rest/v1/shops") }
+            assertTrue(patchShopIdx in 0 until getShopIdx)
+
+            // Tombstones removed snapshot and prefixed brand_policy_notes row locally
+            assertFalse(cloudRepo.monthlyTargetHistory.first().any { it.id == "snap_del_1" })
+            assertFalse(cloudRepo.policyNotes.first().any { it.brandId == "vivo" })
+
+            // Sign out resets role, active flag, and cloud session cleanly
+            cloudRepo.signOutSupabase().getOrThrow()
+            val afterSignOutSession = cloudRepo.cloudSessionState.first()
+            val afterSignOutPrefs = cloudRepo.appPreferences.first()
+            assertFalse(afterSignOutSession.isSignedIn)
+            assertEquals("", afterSignOutSession.shopId)
+            assertEquals(UserRole.OWNER, afterSignOutPrefs.activeRole)
+            assertTrue(afterSignOutPrefs.activeUserIsActive)
+        } finally {
+            server.shutdown()
+        }
+    }
 }
+

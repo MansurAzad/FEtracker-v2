@@ -78,6 +78,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.core.i18n.LocalAppStrings
+import com.example.core.security.AppPermission
 import com.example.core.utils.Fmt
 import com.example.data.backup.ParsedBackup
 import com.example.data.model.AppLanguage
@@ -114,6 +115,10 @@ fun SettingsScreen(
 ) {
     val strings = LocalAppStrings.current
     val clipboard = LocalClipboardManager.current
+    val canViewPnl = state.hasPermission(AppPermission.VIEW_PROFIT_LOSS)
+    val canViewReports = state.hasPermission(AppPermission.VIEW_ANALYTICS_REPORTS)
+    val canManageBackup = state.hasPermission(AppPermission.MANAGE_BACKUP_SYNC)
+    val canViewAudit = state.hasPermission(AppPermission.VIEW_AUDIT_LOG)
     var pendingRestore by remember { mutableStateOf<ParsedBackup?>(null) }
     var restoreMode by remember { mutableStateOf(RestoreMode.MERGE) }
     var pendingEncryptedRaw by remember { mutableStateOf<String?>(null) }
@@ -648,32 +653,38 @@ fun SettingsScreen(
                         }
                     }
 
-                    HorizontalDivider(color = AppColors.Border)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = onOpenBackupManager,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("settings_open_backup_manager_button")
+                    if (canManageBackup || canViewAudit) {
+                        HorizontalDivider(color = AppColors.Border)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(Icons.Outlined.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("ব্যাকআপ তালিকা (${state.backupFiles.size})", fontSize = 12.sp)
-                        }
-                        OutlinedButton(
-                            onClick = onOpenAuditLog,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("settings_open_audit_log_button")
-                        ) {
-                            Icon(Icons.Outlined.ReceiptLong, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("অডিট লগ (${state.auditLogs.size})", fontSize = 12.sp)
+                            if (canManageBackup) {
+                                OutlinedButton(
+                                    onClick = onOpenBackupManager,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("settings_open_backup_manager_button")
+                                ) {
+                                    Icon(Icons.Outlined.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("ব্যাকআপ তালিকা (${state.backupFiles.size})", fontSize = 12.sp)
+                                }
+                            }
+                            if (canViewAudit) {
+                                OutlinedButton(
+                                    onClick = onOpenAuditLog,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("settings_open_audit_log_button")
+                                ) {
+                                    Icon(Icons.Outlined.ReceiptLong, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("অডিট লগ (${state.auditLogs.size})", fontSize = 12.sp)
+                                }
+                            }
                         }
                     }
                     OutlinedButton(
@@ -690,219 +701,231 @@ fun SettingsScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
-            Text(
-                text = "ব্যাকআপ",
-                fontWeight = FontWeight.Bold,
-                fontSize = 18.sp,
-                color = AppColors.TextPrimary
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "এক ট্যাপে পুরো ডেটার ব্যাকআপ ফাইল তৈরি হবে — সাধারণ অথবা পাসওয়ার্ড-সুরক্ষিত AES-256 ব্যাকআপ নিতে পারবেন।",
-                fontSize = 12.5.sp,
-                color = AppColors.TextSecondary
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Button(
-                onClick = { onBackupJson(null) },
-                enabled = !state.isBusy,
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = AppColors.Primary,
-                    contentColor = Color.White
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp)
-                    .testTag("backup_json_button")
-            ) {
-                if (state.isBusy) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
-                        color = Color.White
-                    )
-                } else {
-                    Icon(Icons.Outlined.Backup, contentDescription = null)
-                }
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("এখনই ব্যাকআপ নিন (সব ডেটা)", fontWeight = FontWeight.SemiBold)
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            OutlinedButton(
-                onClick = {
-                    encryptPassword = ""
-                    encryptConfirm = ""
-                    encryptError = null
-                    showEncryptBackupDialog = true
-                },
-                enabled = !state.isBusy,
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, AppColors.PrimaryDark),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = AppColors.PrimaryDark),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp)
-                    .testTag("backup_encrypted_json_button")
-            ) {
-                Icon(Icons.Outlined.EnhancedEncryption, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("পাসওয়ার্ড-সুরক্ষিত ব্যাকআপ (AES-256)", fontWeight = FontWeight.SemiBold)
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            OutlinedButton(
-                onClick = onBackupDatabase,
-                enabled = !state.isBusy,
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, AppColors.Primary),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = AppColors.Primary),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp)
-                    .testTag("backup_db_button")
-            ) {
-                Icon(Icons.Outlined.FileDownload, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("ডাটাবেজ ফাইল (.db) ডাউনলোড", fontWeight = FontWeight.SemiBold)
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            OutlinedButton(
-                onClick = onExportCsv,
-                enabled = !state.isBusy,
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, AppColors.Primary),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = AppColors.Primary),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp)
-                    .testTag("export_csv_button")
-            ) {
-                Icon(Icons.Outlined.TableView, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("কিস্তি হিসাব CSV ডাউনলোড", fontWeight = FontWeight.SemiBold)
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            OutlinedButton(
-                onClick = onExportProfitLossCsv,
-                enabled = !state.isBusy,
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, AppColors.Primary),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = AppColors.Primary),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp)
-                    .testTag("export_pnl_csv_button")
-            ) {
-                Icon(Icons.Outlined.TableView, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("লাভ-ক্ষতি ও লিফটিং CSV ডাউনলোড", fontWeight = FontWeight.SemiBold)
-            }
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            TextButton(
-                onClick = {
-                    clipboard.setText(AnnotatedString(state.installmentCsv()))
-                    onShowMessage("CSV কপি হয়েছে — Excel/Sheets-এ পেস্ট করুন")
-                },
-                modifier = Modifier.testTag("copy_csv_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.ContentCopy,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
+            if (canManageBackup || canViewReports || canViewPnl) {
+                Spacer(modifier = Modifier.height(16.dp))
+                Text(
+                    text = if (canManageBackup) "ব্যাকআপ ও এক্সপোর্ট" else "ডেটা এক্সপোর্ট",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 18.sp,
+                    color = AppColors.TextPrimary
                 )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("কিস্তি CSV কপি করুন", fontWeight = FontWeight.SemiBold)
+                if (canManageBackup) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "এক ট্যাপে পুরো ডেটার ব্যাকআপ ফাইল তৈরি হবে — সাধারণ অথবা পাসওয়ার্ড-সুরক্ষিত AES-256 ব্যাকআপ নিতে পারবেন।",
+                        fontSize = 12.5.sp,
+                        color = AppColors.TextSecondary
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Button(
+                        onClick = { onBackupJson(null) },
+                        enabled = !state.isBusy,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = AppColors.Primary,
+                            contentColor = Color.White
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("backup_json_button")
+                    ) {
+                        if (state.isBusy) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = Color.White
+                            )
+                        } else {
+                            Icon(Icons.Outlined.Backup, contentDescription = null)
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("এখনই ব্যাকআপ নিন (সব ডেটা)", fontWeight = FontWeight.SemiBold)
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    OutlinedButton(
+                        onClick = {
+                            encryptPassword = ""
+                            encryptConfirm = ""
+                            encryptError = null
+                            showEncryptBackupDialog = true
+                        },
+                        enabled = !state.isBusy,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, AppColors.PrimaryDark),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = AppColors.PrimaryDark),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("backup_encrypted_json_button")
+                    ) {
+                        Icon(Icons.Outlined.EnhancedEncryption, contentDescription = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("পাসওয়ার্ড-সুরক্ষিত ব্যাকআপ (AES-256)", fontWeight = FontWeight.SemiBold)
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    OutlinedButton(
+                        onClick = onBackupDatabase,
+                        enabled = !state.isBusy,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, AppColors.Primary),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = AppColors.Primary),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("backup_db_button")
+                    ) {
+                        Icon(Icons.Outlined.FileDownload, contentDescription = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("ডাটাবেজ ফাইল (.db) ডাউনলোড", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+
+                if (canViewReports) {
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    OutlinedButton(
+                        onClick = onExportCsv,
+                        enabled = !state.isBusy,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, AppColors.Primary),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = AppColors.Primary),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("export_csv_button")
+                    ) {
+                        Icon(Icons.Outlined.TableView, contentDescription = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("কিস্তি হিসাব CSV ডাউনলোড", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+
+                if (canViewPnl) {
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    OutlinedButton(
+                        onClick = onExportProfitLossCsv,
+                        enabled = !state.isBusy,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, AppColors.Primary),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = AppColors.Primary),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("export_pnl_csv_button")
+                    ) {
+                        Icon(Icons.Outlined.TableView, contentDescription = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("লাভ-ক্ষতি ও লিফটিং CSV ডাউনলোড", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+
+                if (canViewReports) {
+                    Spacer(modifier = Modifier.height(4.dp))
+
+                    TextButton(
+                        onClick = {
+                            clipboard.setText(AnnotatedString(state.installmentCsv()))
+                            onShowMessage("CSV কপি হয়েছে — Excel/Sheets-এ পেস্ট করুন")
+                        },
+                        modifier = Modifier.testTag("copy_csv_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.ContentCopy,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("কিস্তি CSV কপি করুন", fontWeight = FontWeight.SemiBold)
+                    }
+                }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
-            Text(
-                text = "রিস্টোর ও রিসেট",
-                fontWeight = FontWeight.Bold,
-                fontSize = 18.sp,
-                color = AppColors.TextPrimary
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "ব্যাকআপ (.json) ফাইল থেকে Merge (বর্তমান ডেটা বজায় রেখে) বা Replace (সম্পূর্ণ প্রতিস্থাপন) মোডে রিস্টোর করুন। রিস্টোরের আগে স্বয়ংক্রিয় সেফটি স্ন্যাপশট সেভ হয়।",
-                fontSize = 12.5.sp,
-                color = AppColors.TextSecondary
-            )
-            Spacer(modifier = Modifier.height(12.dp))
+            if (canManageBackup) {
+                Spacer(modifier = Modifier.height(16.dp))
+                Text(
+                    text = "রিস্টোর ও রিসেট",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 18.sp,
+                    color = AppColors.TextPrimary
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "ব্যাকআপ (.json) ফাইল থেকে Merge (বর্তমান ডেটা বজায় রেখে) বা Replace (সম্পূর্ণ প্রতিস্থাপন) মোডে রিস্টোর করুন। রিস্টোরের আগে স্বয়ংক্রিয় সেফটি স্ন্যাপশট সেভ হয়।",
+                    fontSize = 12.5.sp,
+                    color = AppColors.TextSecondary
+                )
+                Spacer(modifier = Modifier.height(12.dp))
 
-            OutlinedButton(
-                onClick = {
-                    openDocumentLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
-                },
-                enabled = !state.isBusy,
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, AppColors.Primary),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = AppColors.Primary),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp)
-                    .testTag("restore_backup_button")
-            ) {
-                Icon(Icons.Outlined.Restore, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("ব্যাকআপ থেকে রিস্টোর করুন", fontWeight = FontWeight.SemiBold)
-            }
-
-            if (state.hasSafetySnapshot) {
-                Spacer(modifier = Modifier.height(10.dp))
                 OutlinedButton(
                     onClick = {
-                        onLoadSafetySnapshot { res ->
-                            res.onSuccess { parsed ->
-                                restoreMode = RestoreMode.MERGE
-                                pendingRestore = parsed
-                            }.onFailure { err ->
-                                onShowMessage(err.message ?: "অটো-স্ন্যাপশট লোড করা যায়নি")
-                            }
-                        }
+                        openDocumentLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
                     },
                     enabled = !state.isBusy,
                     shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, AppColors.Info),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = AppColors.Info),
+                    border = BorderStroke(1.dp, AppColors.Primary),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = AppColors.Primary),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(50.dp)
-                        .testTag("restore_safety_snapshot_button")
+                        .testTag("restore_backup_button")
                 ) {
-                    Icon(Icons.Outlined.History, contentDescription = null)
+                    Icon(Icons.Outlined.Restore, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("সর্বশেষ অটো-সেফটি স্ন্যাপশট থেকে উদ্ধার", fontWeight = FontWeight.SemiBold)
+                    Text("ব্যাকআপ থেকে রিস্টোর করুন", fontWeight = FontWeight.SemiBold)
                 }
-            }
 
-            Spacer(modifier = Modifier.height(10.dp))
+                if (state.hasSafetySnapshot) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedButton(
+                        onClick = {
+                            onLoadSafetySnapshot { res ->
+                                res.onSuccess { parsed ->
+                                    restoreMode = RestoreMode.MERGE
+                                    pendingRestore = parsed
+                                }.onFailure { err ->
+                                    onShowMessage(err.message ?: "অটো-স্ন্যাপশট লোড করা যায়নি")
+                                }
+                            }
+                        },
+                        enabled = !state.isBusy,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, AppColors.Info),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = AppColors.Info),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("restore_safety_snapshot_button")
+                    ) {
+                        Icon(Icons.Outlined.History, contentDescription = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("সর্বশেষ অটো-সেফটি স্ন্যাপশট থেকে উদ্ধার", fontWeight = FontWeight.SemiBold)
+                    }
+                }
 
-            OutlinedButton(
-                onClick = { showResetConfirm = true },
-                enabled = !state.isBusy,
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, AppColors.Danger),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = AppColors.Danger),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp)
-                    .testTag("reset_all_data_button")
-            ) {
-                Icon(Icons.Outlined.DeleteForever, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("সব ডেটা রিসেট করুন", fontWeight = FontWeight.SemiBold)
+                Spacer(modifier = Modifier.height(10.dp))
+
+                OutlinedButton(
+                    onClick = { showResetConfirm = true },
+                    enabled = !state.isBusy,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, AppColors.Danger),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = AppColors.Danger),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .testTag("reset_all_data_button")
+                ) {
+                    Icon(Icons.Outlined.DeleteForever, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("সব ডেটা রিসেট করুন", fontWeight = FontWeight.SemiBold)
+                }
             }
 
             Spacer(modifier = Modifier.height(24.dp))

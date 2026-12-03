@@ -79,6 +79,7 @@ import com.example.R
 import com.example.core.constants.brandById
 import com.example.core.constants.kBrands
 import com.example.core.scanner.BarcodeValidator
+import com.example.core.security.AppPermission
 import com.example.core.utils.Fmt
 import com.example.data.model.StockItem
 import com.example.data.model.StockStatus
@@ -124,11 +125,16 @@ fun StockInventoryScreen(
     onOpenBulkStockAdd: () -> Unit = {},
     onOpenMultiSale: () -> Unit = {}
 ) {
+    val canViewPnl = state.hasPermission(AppPermission.VIEW_PROFIT_LOSS)
+    val canManageStock = state.hasPermission(AppPermission.MANAGE_STOCK)
+    val canDeleteStock = state.hasPermission(AppPermission.DELETE_STOCK)
+    val canManageSales = state.hasPermission(AppPermission.MANAGE_SALES)
+
     var selectedBrandId by rememberSaveable(initialBrandId) { mutableStateOf(initialBrandId) }
     var statusFilter by rememberSaveable { mutableStateOf(StockFilterOption.ALL) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
 
-    var showDialog by rememberSaveable { mutableStateOf(!initialImei.isNullOrBlank()) }
+    var showDialog by rememberSaveable { mutableStateOf(!initialImei.isNullOrBlank() && canManageStock) }
     var editingStockId by rememberSaveable { mutableStateOf<String?>(null) }
     var formBrandId by rememberSaveable { mutableStateOf(initialBrandId ?: "vivo") }
     var formModel by rememberSaveable { mutableStateOf("") }
@@ -268,7 +274,7 @@ fun StockInventoryScreen(
             )
         },
         floatingActionButton = {
-            if (!showDialog) {
+            if (!showDialog && canManageStock) {
                 ExtendedFloatingActionButton(
                     onClick = { openAddDialog() },
                     containerColor = AppColors.Primary,
@@ -417,7 +423,11 @@ fun StockInventoryScreen(
                                     )
                                     brandLiftings.forEach { batch ->
                                         DropdownMenuItem(
-                                            text = { Text("${batch.title} • ${Fmt.taka(batch.effectiveUnitCost)}") },
+                                            text = {
+                                                Text(
+                                                    if (canViewPnl) "${batch.title} • ${Fmt.taka(batch.effectiveUnitCost)}" else batch.title
+                                                )
+                                            },
                                             onClick = {
                                                 formLiftingId = batch.id
                                                 if (formModel.isBlank() && batch.modelName.isNotBlank()) {
@@ -522,17 +532,19 @@ fun StockInventoryScreen(
                             }
                         }
 
-                        OutlinedTextField(
-                            value = formBuyPriceText,
-                            onValueChange = { formBuyPriceText = it },
-                            label = { Text("কেনা দাম (৳)") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("stock_buy_price_input")
-                        )
+                        if (canViewPnl) {
+                            OutlinedTextField(
+                                value = formBuyPriceText,
+                                onValueChange = { formBuyPriceText = it },
+                                label = { Text("কেনা দাম (৳)") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("stock_buy_price_input")
+                            )
+                        }
 
                         Text("অবস্থা:", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = AppColors.TextSecondary)
                         Row(
@@ -628,13 +640,15 @@ fun StockInventoryScreen(
                         onClick = { statusFilter = StockFilterOption.IN_STOCK },
                         modifier = Modifier.weight(1f)
                     )
-                    StatCard(
-                        title = "স্টকের মোট দাম",
-                        value = Fmt.taka(state.inStockValue),
-                        icon = Icons.Outlined.Wallet,
-                        color = AppColors.Primary,
-                        modifier = Modifier.weight(1f)
-                    )
+                    if (canViewPnl) {
+                        StatCard(
+                            title = "স্টকের মোট দাম",
+                            value = Fmt.taka(state.inStockValue),
+                            icon = Icons.Outlined.Wallet,
+                            color = AppColors.Primary,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                     StatCard(
                         title = "বিক্রি হয়েছে",
                         value = "${Fmt.qty(state.soldStockCount)} পিস",
@@ -646,42 +660,48 @@ fun StockInventoryScreen(
                 }
             }
 
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    FilledTonalButton(
-                        onClick = onOpenBulkStockAdd,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = AppColors.PrimarySoft,
-                            contentColor = AppColors.PrimaryDark
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .testTag("stock_open_bulk_add_button")
+            if (canManageStock || canManageSales) {
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Icon(Icons.Outlined.QrCodeScanner, contentDescription = null, modifier = Modifier.size(17.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("মাল্টি-IMEI যোগ", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
-                    }
-                    FilledTonalButton(
-                        onClick = onOpenMultiSale,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = AppColors.SuccessSoft,
-                            contentColor = AppColors.Success
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .testTag("stock_open_multi_sale_button")
-                    ) {
-                        Icon(Icons.Outlined.PointOfSale, contentDescription = null, modifier = Modifier.size(17.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("একসাথে বিক্রি", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                        if (canManageStock) {
+                            FilledTonalButton(
+                                onClick = onOpenBulkStockAdd,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = AppColors.PrimarySoft,
+                                    contentColor = AppColors.PrimaryDark
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("stock_open_bulk_add_button")
+                            ) {
+                                Icon(Icons.Outlined.QrCodeScanner, contentDescription = null, modifier = Modifier.size(17.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("মাল্টি-IMEI যোগ", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                            }
+                        }
+                        if (canManageSales) {
+                            FilledTonalButton(
+                                onClick = onOpenMultiSale,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = AppColors.SuccessSoft,
+                                    contentColor = AppColors.Success
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("stock_open_multi_sale_button")
+                            ) {
+                                Icon(Icons.Outlined.PointOfSale, contentDescription = null, modifier = Modifier.size(17.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("একসাথে বিক্রি", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                            }
+                        }
                     }
                 }
             }
@@ -817,7 +837,7 @@ fun StockInventoryScreen(
                                     Text(
                                         text = buildString {
                                             append(brand.name)
-                                            if (item.buyPrice > 0.0) append(" • কেনা ${Fmt.taka(item.buyPrice)}")
+                                            if (canViewPnl && item.buyPrice > 0.0) append(" • কেনা ${Fmt.taka(item.buyPrice)}")
                                         },
                                         fontSize = 12.5.sp,
                                         color = AppColors.TextSecondary
@@ -867,7 +887,7 @@ fun StockInventoryScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    if (item.status == StockStatus.inStock) {
+                                    if (item.status == StockStatus.inStock && canManageSales) {
                                         FilledTonalButton(
                                             onClick = { onSellCash(item) },
                                             shape = RoundedCornerShape(10.dp),
@@ -909,27 +929,31 @@ fun StockInventoryScreen(
                                     }
                                 }
                                 Row {
-                                    IconButton(
-                                        onClick = { openEditDialog(item) },
-                                        modifier = Modifier.size(38.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Edit,
-                                            contentDescription = "এডিট",
-                                            tint = AppColors.TextSecondary,
-                                            modifier = Modifier.size(18.dp)
-                                        )
+                                    if (canManageStock) {
+                                        IconButton(
+                                            onClick = { openEditDialog(item) },
+                                            modifier = Modifier.size(38.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Edit,
+                                                contentDescription = "এডিট",
+                                                tint = AppColors.TextSecondary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
                                     }
-                                    IconButton(
-                                        onClick = { deleteConfirmItem = item },
-                                        modifier = Modifier.size(38.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Delete,
-                                            contentDescription = stringResource(R.string.cd_delete),
-                                            tint = AppColors.Danger,
-                                            modifier = Modifier.size(18.dp)
-                                        )
+                                    if (canDeleteStock) {
+                                        IconButton(
+                                            onClick = { deleteConfirmItem = item },
+                                            modifier = Modifier.size(38.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Delete,
+                                                contentDescription = stringResource(R.string.cd_delete),
+                                                tint = AppColors.Danger,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }

@@ -183,6 +183,12 @@ interface ExtendedDao {
     @Query("UPDATE sync_outbox SET retry_count = retry_count + 1, last_error = :error WHERE id = :id")
     suspend fun markOutboxRetryError(id: String, error: String)
 
+    @Query("DELETE FROM audit_logs WHERE id = :id")
+    suspend fun deleteAuditLogById(id: String)
+
+    @Query("SELECT id FROM audit_logs")
+    suspend fun getAllAuditLogIdsOnce(): List<String>
+
     @Query("DELETE FROM sync_outbox")
     suspend fun clearSyncOutbox()
 }

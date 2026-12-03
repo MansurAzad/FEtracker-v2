@@ -173,7 +173,7 @@ class SupabaseClient(
             val obj = json.parseToJsonElement(raw).jsonObject
             ShopJoinOutcome(
                 shopId = obj.str("shop_id"),
-                shopName = shopName.trim(),
+                shopName = obj.str("shop_name").ifBlank { shopName.trim() },
                 joinCode = obj.str("join_code"),
                 role = UserRole.entries.firstOrNull { it.name == obj.str("role") } ?: UserRole.OWNER
             )
