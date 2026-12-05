@@ -118,7 +118,8 @@ data class AppPreferencesDto(
     val preferredDashboardMode: String = DashboardMode.AUTO.name,
     val activeStaffPermissionsJson: String = "",
     val activeUserIsActive: Boolean = true,
-    val activeAssignedBrandId: String = ""
+    val activeAssignedBrandId: String = "",
+    val widgetMaskSensitive: Boolean = false
 )
 
 fun CustomerProfile.toDto() = CustomerProfileDto(id, name, phone, address, nidOrId, creditNote, updatedAtMillis)
@@ -200,7 +201,8 @@ fun AppPreferences.toDto() = AppPreferencesDto(
     preferredDashboardMode = preferredDashboardMode.name,
     activeStaffPermissionsJson = activeStaffPermissionsJson,
     activeUserIsActive = activeUserIsActive,
-    activeAssignedBrandId = activeAssignedBrandId
+    activeAssignedBrandId = activeAssignedBrandId,
+    widgetMaskSensitive = widgetMaskSensitive
 )
 
 fun AppPreferencesDto.toDomain() = AppPreferences(
@@ -212,5 +214,6 @@ fun AppPreferencesDto.toDomain() = AppPreferences(
     preferredDashboardMode = DashboardMode.entries.firstOrNull { it.name == preferredDashboardMode } ?: DashboardMode.AUTO,
     activeStaffPermissionsJson = activeStaffPermissionsJson,
     activeUserIsActive = activeUserIsActive,
-    activeAssignedBrandId = activeAssignedBrandId
+    activeAssignedBrandId = activeAssignedBrandId,
+    widgetMaskSensitive = widgetMaskSensitive
 )

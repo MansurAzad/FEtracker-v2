@@ -44,6 +44,7 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material.icons.outlined.SyncAlt
 import androidx.compose.material.icons.outlined.TrendingUp
+import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
@@ -118,6 +119,7 @@ fun MoreScreen(
     onOpenSettings: () -> Unit,
     onOpenShopProfile: () -> Unit,
     onOpenHelpGuide: () -> Unit,
+    onOpenHomeWidgets: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
@@ -396,6 +398,15 @@ fun MoreScreen(
             title = strings.settingsTitle,
             subtitle = "ডার্ক মোড, ভাষা, পিন লক ও এনক্রিপ্টেড ব্যাকআপ / রিস্টোর",
             onClick = onOpenSettings
+        ))
+        add(MoreMenuItem(
+            tag = "more_home_widgets_card",
+            icon = Icons.Outlined.Widgets,
+            color = AppColors.PrimaryDark,
+            soft = AppColors.PrimarySoft,
+            title = "হোম স্ক্রিন উইজেট (১০টি)",
+            subtitle = "মোবাইলের হোম স্ক্রিনে ১-ট্যাপে উইজেট যোগ, লাইভ প্রিভিউ ও প্রাইভেসি মাস্ক",
+            onClick = onOpenHomeWidgets
         ))
         add(MoreMenuItem(
             tag = "more_help_guide_card",

@@ -83,7 +83,8 @@ data class AppPreferences(
     val preferredDashboardMode: DashboardMode = DashboardMode.AUTO,
     val activeStaffPermissionsJson: String = "",
     val activeUserIsActive: Boolean = true,
-    val activeAssignedBrandId: String = ""
+    val activeAssignedBrandId: String = "",
+    val widgetMaskSensitive: Boolean = false
 )
 
 data class CustomerProfile(

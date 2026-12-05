@@ -22,6 +22,7 @@
         <activity
             android:name="com.example.MainActivity"
             android:exported="true"
+            android:launchMode="singleTop"
             android:theme="@style/Theme.FirozaTracker.Starting"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
@@ -29,6 +30,126 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <receiver
+            android:name="com.example.widget.TodaySalesQuickWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_today_sales_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_today_sales_info" />
+        </receiver>
+
+        <receiver
+            android:name="com.example.widget.MonthlyTargetWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_monthly_target_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_monthly_target_info" />
+        </receiver>
+
+        <receiver
+            android:name="com.example.widget.ScannerLauncherWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_scanner_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_scanner_launcher_info" />
+        </receiver>
+
+        <receiver
+            android:name="com.example.widget.ProfitLossWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_profit_loss_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_profit_loss_info" />
+        </receiver>
+
+        <receiver
+            android:name="com.example.widget.InstallmentAlertWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_installment_alert_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_installment_alert_info" />
+        </receiver>
+
+        <receiver
+            android:name="com.example.widget.CashBookWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_cash_book_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_cash_book_info" />
+        </receiver>
+
+        <receiver
+            android:name="com.example.widget.StockCounterWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_stock_counter_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_stock_counter_info" />
+        </receiver>
+
+        <receiver
+            android:name="com.example.widget.IncentiveClaimWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_incentive_claim_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_incentive_claim_info" />
+        </receiver>
+
+        <receiver
+            android:name="com.example.widget.RemindersChecklistWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_reminders_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_reminders_info" />
+        </receiver>
+
+        <receiver
+            android:name="com.example.widget.CloudSyncSearchWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_cloud_sync_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_cloud_sync_info" />
+        </receiver>
 
         <provider
             android:name="androidx.core.content.FileProvider"

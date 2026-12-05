@@ -894,5 +894,112 @@ class TrackerRepositoryRobolectricTest {
             server.shutdown()
         }
     }
-}
 
+    @Test
+    fun widgets_allTenSpecsAndReceiversExistAndWidgetSnapshotRespectsDataRbacAndPrivacyMask() = runTest {
+        assertEquals(10, com.example.widget.FirozaWidgetSpec.entries.size)
+        com.example.widget.FirozaWidgetSpec.entries.forEach { spec ->
+            val clazz = Class.forName(spec.receiverClassName)
+            assertTrue(android.appwidget.AppWidgetProvider::class.java.isAssignableFrom(clazz))
+        }
+
+        repo.ensureInitialTargets()
+        repo.saveTarget(
+            BrandTarget(
+                brandId = "vivo",
+                targetQty = 20,
+                achievedQty = 5,
+                targetAmount = 500000.0,
+                achievedAmount = 125000.0,
+                month = "চলতি মাস"
+            )
+        )
+        repo.saveDailySale(
+            DailySale(
+                id = "w_ds_1",
+                brandId = "vivo",
+                model = "V40 Lite",
+                quantity = 1,
+                unitPrice = 32000.0,
+                totalAmount = 32000.0,
+                costPrice = 27000.0,
+                saleDateMillis = System.currentTimeMillis()
+            ),
+            syncTarget = false
+        )
+        repo.saveInstallmentSale(
+            InstallmentSale(
+                id = "w_emi_1",
+                brandId = "oppo",
+                partnerId = "palm_pay",
+                customerName = "Jamal",
+                model = "Reno 12",
+                saleDateMillis = System.currentTimeMillis() - 86_400_000L * 5,
+                cashPrice = 35000.0,
+                downPayment = 10000.0,
+                expectedSettlementDateMillis = System.currentTimeMillis() - 86_400_000L,
+                syncedToTarget = false
+            ),
+            syncTarget = false
+        )
+        repo.saveCashBookEntry(
+            com.example.data.model.CashBookEntry(
+                id = "w_cb_1",
+                type = com.example.data.model.CashEntryType.CASH_IN,
+                category = "ক্যাশ জমা",
+                amount = 18000.0,
+                entryDateMillis = System.currentTimeMillis()
+            )
+        )
+        repo.saveReminder(
+            com.example.data.model.ReminderItem(
+                id = "w_rem_1",
+                title = "ব্যাংক কল করুন",
+                brandId = "vivo",
+                completed = false
+            )
+        )
+        repo.saveClaim(
+            Claim(
+                id = "w_clm_1",
+                brandId = "vivo",
+                title = "Vivo Bonus",
+                amount = 4500.0,
+                status = ClaimStatus.pending,
+                dateMillis = System.currentTimeMillis()
+            )
+        )
+
+        val ownerSnap = com.example.widget.WidgetSnapshotLoader.load(context, repo)
+        assertTrue(ownerSnap.canViewProfitLoss)
+        assertTrue(ownerSnap.canViewCashBook)
+        assertFalse(ownerSnap.maskSensitive)
+        assertEquals(32000.0, ownerSnap.todayDailyAmount, 0.01)
+        assertEquals(5, ownerSnap.totalAchievedQty)
+        assertEquals(20, ownerSnap.totalTargetQty)
+        assertEquals(5000.0, ownerSnap.netProfit, 0.01)
+        assertEquals(1, ownerSnap.overdueInstallmentCount)
+        assertEquals(25000.0, ownerSnap.totalPartnerOutstanding, 0.01)
+        assertEquals(18000.0, ownerSnap.cashBookBalance, 0.01)
+        assertEquals(1, ownerSnap.pendingClaimsCount)
+        assertEquals(1, ownerSnap.openCustomRemindersCount)
+
+        // Enabling privacy mask hides sensitive numbers
+        repo.updateAppPreferences { it.copy(widgetMaskSensitive = true) }
+        val maskedSnap = com.example.widget.WidgetSnapshotLoader.load(context, repo)
+        assertTrue(maskedSnap.maskSensitive)
+
+        // Switching to STAFF denies Profit/Loss and CashBook permissions
+        repo.updateAppPreferences {
+            it.copy(
+                widgetMaskSensitive = false,
+                activeRole = UserRole.STAFF,
+                activeStaffName = "Staff A"
+            )
+        }
+        val staffSnap = com.example.widget.WidgetSnapshotLoader.load(context, repo)
+        assertFalse(staffSnap.canViewProfitLoss)
+        assertFalse(staffSnap.canViewCashBook)
+        assertFalse(staffSnap.maskSensitive)
+    }
+}

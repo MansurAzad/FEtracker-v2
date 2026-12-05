@@ -184,4 +184,7 @@ sealed interface AppRoute {
 
     @Serializable
     data object UserDashboard : AppRoute
+
+    @Serializable
+    data object HomeWidgets : AppRoute
 }

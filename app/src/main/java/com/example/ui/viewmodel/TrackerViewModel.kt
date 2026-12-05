@@ -1055,6 +1055,16 @@ class TrackerViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun setWidgetMaskSensitive(enabled: Boolean) {
+        launchMutation("উইজেট প্রাইভেসি সেটিংস আপডেট হয়নি") {
+            repository.updateAppPreferences { it.copy(widgetMaskSensitive = enabled) }
+        }
+    }
+
+    fun refreshAllWidgets() {
+        com.example.widget.WidgetRefreshCoordinator.refreshAllWidgetsAsync(getApplication())
+    }
+
     fun switchActiveStaffRole(
         staffName: String,
         role: UserRole,

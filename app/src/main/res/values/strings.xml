@@ -22,4 +22,25 @@
     <string name="cd_pick_image">গ্যালারি থেকে ছবি বেছে নিন</string>
     <string name="cd_share_receipt">রসিদ শেয়ার করুন</string>
     <string name="cd_notifications">নোটিফিকেশন</string>
+
+    <string name="widget_today_sales_label">আজকের বিক্রি ও কুইক অ্যাকশন</string>
+    <string name="widget_today_sales_desc">আজকের নগদ ও কিস্তি বিক্রির হিসাব এবং ১-ট্যাপে স্ক্যান, বিক্রি ও কিস্তি বাটন</string>
+    <string name="widget_monthly_target_label">মাসিক টার্গেট ট্র্যাকার</string>
+    <string name="widget_monthly_target_desc">মোট মাসিক অর্জন প্রগ্রেস বার ও শীর্ষ ব্র্যান্ডের লক্ষ্যমাত্রা</string>
+    <string name="widget_scanner_label">৩৬০° IMEI স্ক্যানার</string>
+    <string name="widget_scanner_desc">সিঙ্গেল স্ক্যান, মাল্টি বিক্রি ও মাল্টি স্টক স্ক্যানার কুইক লঞ্চার</string>
+    <string name="widget_profit_loss_label">প্রফিট ও লস (P&amp;L) সারসংক্ষেপ</string>
+    <string name="widget_profit_loss_desc">রোল-সুরক্ষিত লাইভ নিট লাভ/লস, মার্জিন এবং লিফটিং ও অফার হিসাব</string>
+    <string name="widget_installment_alert_label">কিস্তি (EMI) বকেয়া অ্যালার্ট</string>
+    <string name="widget_installment_alert_desc">ওভারডিউ সেটেলমেন্ট সতর্কতা, মোট পাওনা ও বকেয়া কিস্তির তালিকা</string>
+    <string name="widget_cash_book_label">ক্যাশ বুক ও হাতে থাকা নগদ</string>
+    <string name="widget_cash_book_desc">হাতে থাকা ক্যাশ ব্যালেন্স, আজকের জমা-খরচ এবং দ্রুত এন্ট্রি</string>
+    <string name="widget_stock_counter_label">লাইভ স্টক ও IMEI কাউন্টার</string>
+    <string name="widget_stock_counter_desc">ইন-স্টক ফোন সংখ্যা, ব্র্যান্ড বিভাজন ও দ্রুত মাল্টি-স্টক</string>
+    <string name="widget_incentive_claim_label">ইনসেনটিভ ও পেন্ডিং ক্লেইম</string>
+    <string name="widget_incentive_claim_desc">অটো প্রাপ্য ইনসেনটিভ, অপেক্ষমাণ ক্লেইম ও ক্যালকুলেটর শর্টকাট</string>
+    <string name="widget_reminders_label">রিমাইন্ডার ও জরুরি করণীয়</string>
+    <string name="widget_reminders_desc">সরাসরি হোম স্ক্রিন থেকেই সম্পন্ন চিহ্ন দেওয়ার সুবিধাযুক্ত রিমাইন্ডার তালিকা</string>
+    <string name="widget_cloud_sync_label">মাল্টি-ডিভাইস সিংক ও সার্চ</string>
+    <string name="widget_cloud_sync_desc">সক্রিয় ইউজার রোল, ক্লাউড সিংক স্ট্যাটাস, ১-ট্যাপ সিংক ও IMEI সার্চ</string>
 </resources>

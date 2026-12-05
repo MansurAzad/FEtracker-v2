@@ -44,6 +44,7 @@ import com.example.ui.screens.CashBookScreen
 import com.example.ui.screens.ClaimsScreen
 import com.example.ui.screens.CloudSyncRolesScreen
 import com.example.ui.screens.CustomersScreen
+import com.example.ui.screens.HomeWidgetsScreen
 import com.example.ui.screens.IncentivesScreen
 import com.example.ui.screens.InstallmentDetailScreen
 import com.example.ui.screens.MultiProductSaleScreen
@@ -748,5 +749,43 @@ class TrackerUiSmokeTest {
         assertEquals(0, composeTestRule.onAllNodesWithText("49,500", substring = true).fetchSemanticsNodes().size)
         assertEquals(0, composeTestRule.onAllNodesWithText("স্টক মূল্য", substring = true).fetchSemanticsNodes().size)
     }
-}
 
+    @Test
+    fun homeWidgetsScreen_displaysAllTenWidgetsAndTogglesPrivacyMask() {
+        var maskUpdated: Boolean? = null
+        var openedDestination: String? = null
+        val state = sampleRichState()
+
+        composeTestRule.setContent {
+            FirozaTheme {
+                HomeWidgetsScreen(
+                    state = state,
+                    onBack = {},
+                    onToggleMaskSensitive = { maskUpdated = it },
+                    onRefreshAllWidgets = {},
+                    onOpenWidgetDestination = { openedDestination = it },
+                    onShowMessage = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("home_widgets_list")
+            .performScrollToNode(hasTestTag("home_widgets_privacy_switch"))
+        composeTestRule.onNodeWithTag("home_widgets_privacy_switch").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(true, maskUpdated)
+
+        com.example.widget.FirozaWidgetSpec.entries.forEach { spec ->
+            composeTestRule.onNodeWithTag("home_widgets_list")
+                .performScrollToNode(hasTestTag("widget_hub_card_${spec.id}"))
+            composeTestRule.onNodeWithTag("widget_hub_card_${spec.id}").assertIsDisplayed()
+        }
+
+        composeTestRule.onNodeWithTag("home_widgets_list")
+            .performScrollToNode(hasTestTag("open_widget_dest_btn_today_sales"))
+        composeTestRule.onNodeWithTag("open_widget_dest_btn_today_sales").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(com.example.widget.WidgetDestinations.ADD_DAILY_SALE, openedDestination)
+    }
+}

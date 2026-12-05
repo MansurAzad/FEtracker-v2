@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -114,6 +115,7 @@ import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.EditTargetScreen
 import com.example.ui.screens.GlobalSearchScreen
 import com.example.ui.screens.HelpGuideScreen
+import com.example.ui.screens.HomeWidgetsScreen
 import com.example.ui.screens.IncentiveCalculatorScreen
 import com.example.ui.screens.IncentivesScreen
 import com.example.ui.screens.InstallmentDetailScreen
@@ -140,16 +142,44 @@ import com.example.ui.screens.UserDashboardScreen
 import com.example.ui.theme.AppColors
 import com.example.ui.theme.FirozaTheme
 import com.example.ui.viewmodel.TrackerViewModel
+import com.example.widget.WidgetDestinations
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    private val pendingWidgetNav = MutableStateFlow<Pair<String, String?>?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
+        handleIncomingWidgetIntent(intent)
         enableEdgeToEdge()
         setContent {
-            FirozaTrackerApp()
+            FirozaTrackerApp(
+                pendingWidgetNavFlow = pendingWidgetNav.asStateFlow(),
+                onConsumeWidgetNav = { pendingWidgetNav.value = null }
+            )
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingWidgetIntent(intent)
+    }
+
+    private fun handleIncomingWidgetIntent(intent: Intent?) {
+        val dest = intent?.getStringExtra(WidgetDestinations.EXTRA_DESTINATION)
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() } ?: return
+        val brandId = intent.getStringExtra(WidgetDestinations.EXTRA_BRAND_ID)
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+        pendingWidgetNav.value = dest to brandId
+        intent.removeExtra(WidgetDestinations.EXTRA_DESTINATION)
+        intent.removeExtra(WidgetDestinations.EXTRA_BRAND_ID)
     }
 }
 
@@ -162,7 +192,11 @@ private data class TopLevelTab(
 )
 
 @Composable
-fun FirozaTrackerApp(vm: TrackerViewModel = viewModel()) {
+fun FirozaTrackerApp(
+    vm: TrackerViewModel = viewModel(),
+    pendingWidgetNavFlow: StateFlow<Pair<String, String?>?> = MutableStateFlow(null),
+    onConsumeWidgetNav: () -> Unit = {}
+) {
     val state by vm.uiState.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -276,6 +310,21 @@ fun FirozaTrackerApp(vm: TrackerViewModel = viewModel()) {
                 AppRoute.Installments -> currentDest?.hasRoute<AppRoute.Installments>() == true
                 AppRoute.More -> currentDest?.hasRoute<AppRoute.More>() == true
                 else -> false
+            }
+
+            val pendingWidgetNav by pendingWidgetNavFlow.collectAsStateWithLifecycle()
+            LaunchedEffect(pendingWidgetNav, state.isLoading, state.pinLockState.enabled, state.isUnlocked) {
+                val req = pendingWidgetNav ?: return@LaunchedEffect
+                if (state.isLoading) return@LaunchedEffect
+                if (state.pinLockState.enabled && !state.isUnlocked) return@LaunchedEffect
+                showSplash = false
+                navigateToWidgetDestination(
+                    destination = req.first,
+                    brandId = req.second,
+                    navController = navController,
+                    selectTab = ::selectTab
+                )
+                onConsumeWidgetNav()
             }
 
             Box(modifier = Modifier.fillMaxSize()) {
@@ -556,7 +605,8 @@ fun FirozaTrackerApp(vm: TrackerViewModel = viewModel()) {
                                     onOpenPinSetup = { navController.navigate(AppRoute.PinSetup) },
                                     onOpenSettings = { navController.navigate(AppRoute.Settings) },
                                     onOpenShopProfile = { navController.navigate(AppRoute.ShopProfile) },
-                                    onOpenHelpGuide = { navController.navigate(AppRoute.HelpGuide) }
+                                    onOpenHelpGuide = { navController.navigate(AppRoute.HelpGuide) },
+                                    onOpenHomeWidgets = { navController.navigate(AppRoute.HomeWidgets) }
                                 )
                             }
 
@@ -1887,6 +1937,24 @@ fun FirozaTrackerApp(vm: TrackerViewModel = viewModel()) {
                                     onShowMessage = ::showMessage
                                 )
                             }
+
+                            composable<AppRoute.HomeWidgets> {
+                                HomeWidgetsScreen(
+                                    state = state,
+                                    onBack = { navController.popBackStack() },
+                                    onToggleMaskSensitive = { enabled -> vm.setWidgetMaskSensitive(enabled) },
+                                    onRefreshAllWidgets = { vm.refreshAllWidgets() },
+                                    onOpenWidgetDestination = { dest ->
+                                        navigateToWidgetDestination(
+                                            destination = dest,
+                                            brandId = null,
+                                            navController = navController,
+                                            selectTab = ::selectTab
+                                        )
+                                    },
+                                    onShowMessage = ::showMessage
+                                )
+                            }
                         }
                         }
                     }
@@ -2006,5 +2074,47 @@ private fun PermissionGate(
                 }
             }
         }
+    }
+}
+
+private fun navigateToWidgetDestination(
+    destination: String,
+    brandId: String?,
+    navController: androidx.navigation.NavHostController,
+    selectTab: (AppRoute) -> Unit
+) {
+    when (destination) {
+        WidgetDestinations.DASHBOARD -> selectTab(AppRoute.Dashboard)
+        WidgetDestinations.SCANNER -> navController.navigate(AppRoute.BarcodeScanner())
+        WidgetDestinations.SCANNER_MULTI_SALE -> navController.navigate(
+            AppRoute.BarcodeScanner(mode = "ALL", scannerContext = "FOR_SALE")
+        )
+        WidgetDestinations.SCANNER_MULTI_STOCK -> navController.navigate(
+            AppRoute.BarcodeScanner(mode = "IMEI", scannerContext = "FOR_STOCK")
+        )
+        WidgetDestinations.ADD_DAILY_SALE -> navController.navigate(AppRoute.AddEditSale())
+        WidgetDestinations.MULTI_SALE -> navController.navigate(AppRoute.MultiProductSale())
+        WidgetDestinations.ADD_INSTALLMENT -> navController.navigate(AppRoute.AddEditInstallmentSale())
+        WidgetDestinations.TARGETS -> selectTab(AppRoute.Targets)
+        WidgetDestinations.BRAND_DETAIL -> {
+            if (!brandId.isNullOrBlank()) {
+                navController.navigate(AppRoute.BrandDetail(brandId))
+            } else {
+                selectTab(AppRoute.Brands)
+            }
+        }
+        WidgetDestinations.PNL -> navController.navigate(AppRoute.ProfitLoss(initialTab = 0))
+        WidgetDestinations.INSTALLMENTS -> selectTab(AppRoute.Installments)
+        WidgetDestinations.CASH_BOOK -> navController.navigate(AppRoute.CashBook)
+        WidgetDestinations.STOCK -> navController.navigate(AppRoute.StockInventory())
+        WidgetDestinations.BULK_STOCK -> navController.navigate(AppRoute.BulkStockAdd())
+        WidgetDestinations.INCENTIVES -> navController.navigate(AppRoute.Incentives)
+        WidgetDestinations.CALCULATOR -> navController.navigate(AppRoute.IncentiveCalculator())
+        WidgetDestinations.CLAIMS -> navController.navigate(AppRoute.Claims())
+        WidgetDestinations.REMINDERS -> navController.navigate(AppRoute.Reminders)
+        WidgetDestinations.CLOUD_SYNC -> navController.navigate(AppRoute.CloudSyncRoles)
+        WidgetDestinations.SEARCH -> navController.navigate(AppRoute.GlobalSearch())
+        WidgetDestinations.WIDGET_HUB -> navController.navigate(AppRoute.HomeWidgets)
+        else -> selectTab(AppRoute.Dashboard)
     }
 }

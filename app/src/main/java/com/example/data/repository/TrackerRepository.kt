@@ -60,6 +60,7 @@ import com.example.data.remote.SupabaseDtoMappers.toRemoteJson
 import com.example.data.remote.SupabaseHttpException
 import com.example.data.remote.SupabaseRealtimeClient
 import com.example.data.remote.SupabaseTables
+import com.example.widget.WidgetRefreshCoordinator
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -107,6 +108,7 @@ class TrackerRepository(
     private val activeStaffPermissionsJsonKey = stringPreferencesKey("active_staff_permissions_json")
     private val activeUserIsActiveKey = booleanPreferencesKey("active_user_is_active")
     private val activeAssignedBrandIdKey = stringPreferencesKey("active_assigned_brand_id")
+    private val widgetMaskSensitiveKey = booleanPreferencesKey("widget_mask_sensitive")
 
     // Cloud Session Keys
     private val cloudAccessTokenKey = stringPreferencesKey("cloud_access_token")
@@ -242,7 +244,8 @@ class TrackerRepository(
             preferredDashboardMode = DashboardMode.entries.firstOrNull { it.name == prefs[preferredDashboardModeKey] } ?: DashboardMode.AUTO,
             activeStaffPermissionsJson = prefs[activeStaffPermissionsJsonKey].orEmpty(),
             activeUserIsActive = prefs[activeUserIsActiveKey] ?: true,
-            activeAssignedBrandId = prefs[activeAssignedBrandIdKey].orEmpty()
+            activeAssignedBrandId = prefs[activeAssignedBrandIdKey].orEmpty(),
+            widgetMaskSensitive = prefs[widgetMaskSensitiveKey] ?: false
         )
     }
 
@@ -320,6 +323,7 @@ class TrackerRepository(
                 createdAtMillis = System.currentTimeMillis()
             )
         )
+        WidgetRefreshCoordinator.scheduleDebouncedRefresh(context)
     }
 
     private suspend fun enqueueDelete(table: String, recordId: String) {
@@ -333,6 +337,7 @@ class TrackerRepository(
                 createdAtMillis = System.currentTimeMillis()
             )
         )
+        WidgetRefreshCoordinator.scheduleDebouncedRefresh(context)
     }
 
     private suspend fun logAudit(
@@ -697,6 +702,7 @@ class TrackerRepository(
                 }
             }
         }
+        WidgetRefreshCoordinator.scheduleDebouncedRefresh(context)
     }
 
     suspend fun setPin(pin: String) {
@@ -902,10 +908,12 @@ class TrackerRepository(
             prefs[activeStaffPermissionsJsonKey] = updated.activeStaffPermissionsJson
             prefs[activeUserIsActiveKey] = updated.activeUserIsActive
             prefs[activeAssignedBrandIdKey] = updated.activeAssignedBrandId
+            prefs[widgetMaskSensitiveKey] = updated.widgetMaskSensitive
             if (updated.lastSyncTransferAtMillis != null) {
                 prefs[lastSyncTransferKey] = updated.lastSyncTransferAtMillis
             }
         }
+        WidgetRefreshCoordinator.scheduleDebouncedRefresh(context)
     }
 
     suspend fun markSyncTransferDone(summary: String, timestampMillis: Long = System.currentTimeMillis()) {
@@ -1082,6 +1090,7 @@ class TrackerRepository(
         _cloudTeamMembers.value = emptyList()
         _syncStatus.value = CloudSyncStatus.SIGNED_OUT
         _lastSyncError.value = null
+        WidgetRefreshCoordinator.scheduleDebouncedRefresh(context)
         return Result.success(Unit)
     }
 
@@ -1418,10 +1427,12 @@ class TrackerRepository(
                     )
                 }
                 _syncStatus.value = CloudSyncStatus.SYNCED
+                WidgetRefreshCoordinator.scheduleDebouncedRefresh(context)
             }
         }.onFailure { err ->
             _lastSyncError.value = err.message ?: "সিংক ব্যর্থ হয়েছে"
             _syncStatus.value = CloudSyncStatus.ERROR
+            WidgetRefreshCoordinator.scheduleDebouncedRefresh(context)
         }
     }
 
@@ -1614,6 +1625,7 @@ class TrackerRepository(
                 logAudit(AuditActionType.RESTORE, "Backup", restoreMode.name, "ব্যাকআপ মার্জ সম্পন্ন (MERGE)")
             }
         }
+        WidgetRefreshCoordinator.scheduleDebouncedRefresh(context)
     }
 
     suspend fun clearAllData() {
@@ -1639,6 +1651,7 @@ class TrackerRepository(
             cashBookList = emptyList(),
             restoreMode = RestoreMode.REPLACE
         )
+        WidgetRefreshCoordinator.scheduleDebouncedRefresh(context)
     }
 
     suspend fun markBackupDone(timestampMillis: Long = System.currentTimeMillis()) {
